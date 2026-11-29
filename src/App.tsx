@@ -10,11 +10,15 @@ import {
   INITIAL_WORKSPACE,
   PRESET_SCENARIOS,
 } from './domain/sampleData';
-import { computeBothAllocations } from './domain/allocator';
 import {
   simulateRepairPreview,
   evaluateAllRepairCandidates,
 } from './domain/inspector';
+import {
+  computeAllocationsAroundCommitments,
+  validateAndConfirmPairing,
+  createHistoryEntry,
+} from './domain/commitments';
 import {
   loadWorkspace,
   saveWorkspace,
@@ -31,6 +35,9 @@ import { Inspector } from './components/Inspector';
 import { RepairPreviewDrawer } from './components/RepairPreviewDrawer';
 import { ConfirmModal } from './components/ConfirmModal';
 import { StorageNotification } from './components/StorageNotification';
+import { CsvIntakeModal } from './components/CsvIntakeModal';
+import { PickupExportModal } from './components/PickupExportModal';
+import { BatchHistoryModal } from './components/BatchHistoryModal';
 
 export const App: React.FC = () => {
   // Navigation
@@ -52,6 +59,11 @@ export const App: React.FC = () => {
   // Backup restore confirmation state
   const [pendingRestoreData, setPendingRestoreData] = useState<WorkspaceData | null>(null);
   const [isRestoreConfirmOpen, setIsRestoreConfirmOpen] = useState(false);
+
+  // Desk modals: CSV Intake, Pickup Export, Batch History
+  const [isCsvIntakeOpen, setIsCsvIntakeOpen] = useState(false);
+  const [isPickupExportOpen, setIsPickupExportOpen] = useState(false);
+  const [isBatchHistoryOpen, setIsBatchHistoryOpen] = useState(false);
 
   // Selected request for inspector (defaults to Q-02 on initial sample)
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>('Q-02');
@@ -84,15 +96,27 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Compute allocations dynamically based on current requests and laptops
-  const { baseline, recommended } = useMemo(() => {
-    return computeBothAllocations(workspace.requests, workspace.laptops);
-  }, [workspace.requests, workspace.laptops]);
+  // Compute allocations dynamically based on current requests, laptops, and active commitments
+  const batchAllocation = useMemo(() => {
+    return computeAllocationsAroundCommitments(
+      workspace.requests,
+      workspace.laptops,
+      workspace.commitments || [],
+      selectedPolicy
+    );
+  }, [workspace.requests, workspace.laptops, workspace.commitments, selectedPolicy]);
+
+  const { baseline, recommended } = batchAllocation;
 
   // Compute multi-repair candidate evaluations
   const repairCandidates = useMemo(() => {
-    return evaluateAllRepairCandidates(workspace.requests, workspace.laptops, recommended);
-  }, [workspace.requests, workspace.laptops, recommended]);
+    return evaluateAllRepairCandidates(
+      workspace.requests,
+      workspace.laptops,
+      recommended,
+      workspace.commitments || []
+    );
+  }, [workspace.requests, workspace.laptops, recommended, workspace.commitments]);
 
   // Check if workspace matches active sample preset
   const isModifiedFromSample = useMemo(() => {
@@ -143,7 +167,8 @@ export const App: React.FC = () => {
       assetId,
       workspace.requests,
       workspace.laptops,
-      recommended
+      recommended,
+      workspace.commitments || []
     );
     setActivePreview(preview);
     if (preview && preview.newlyServedRequestIds.length > 0) {
@@ -259,6 +284,154 @@ export const App: React.FC = () => {
     setIsRestoreConfirmOpen(false);
   };
 
+  // Commitment actions
+  const handleConfirmPairing = (requestId: string, assetId: string) => {
+    const res = validateAndConfirmPairing(
+      requestId,
+      assetId,
+      workspace.requests,
+      workspace.laptops,
+      workspace.commitments || []
+    );
+    if (!res.success || !res.commitment || !res.historyEntry) {
+      setStorageErrorMessage(res.error || 'Failed to confirm pairing.');
+      return;
+    }
+    updateWorkspace((prev) => ({
+      ...prev,
+      commitments: [...(prev.commitments || []), res.commitment!],
+      history: [...(prev.history || []), res.historyEntry!],
+      updatedAt: new Date().toISOString(),
+    }));
+  };
+
+  const handleReleaseCommitment = (commitmentId: string) => {
+    const existing = (workspace.commitments || []).find((c) => c.id === commitmentId);
+    if (!existing) return;
+    const hist = createHistoryEntry(
+      'RELEASE_COMMITMENT',
+      `Released commitment for request ${existing.requestId} (was paired with ${existing.assetId}).`,
+      existing.requestId,
+      existing.assetId
+    );
+    updateWorkspace((prev) => ({
+      ...prev,
+      commitments: (prev.commitments || []).filter((c) => c.id !== commitmentId),
+      history: [...(prev.history || []), hist],
+      updatedAt: new Date().toISOString(),
+    }));
+  };
+
+  const handleResolveConflict = (commitmentId: string, action: 'release' | 'reassign', newAssetId?: string) => {
+    const existing = (workspace.commitments || []).find((c) => c.id === commitmentId);
+    if (!existing) return;
+    if (action === 'release') {
+      const hist = createHistoryEntry(
+        'RESOLVE_CONFLICT',
+        `Resolved conflict by releasing commitment for request ${existing.requestId}.`,
+        existing.requestId,
+        existing.assetId
+      );
+      updateWorkspace((prev) => ({
+        ...prev,
+        commitments: (prev.commitments || []).filter((c) => c.id !== commitmentId),
+        history: [...(prev.history || []), hist],
+        updatedAt: new Date().toISOString(),
+      }));
+    } else if (action === 'reassign' && newAssetId) {
+      const hist = createHistoryEntry(
+        'RESOLVE_CONFLICT',
+        `Resolved conflict by reassigning request ${existing.requestId} to ${newAssetId}.`,
+        existing.requestId,
+        newAssetId
+      );
+      updateWorkspace((prev) => ({
+        ...prev,
+        commitments: (prev.commitments || []).map((c) =>
+          c.id === commitmentId
+            ? { ...c, assetId: newAssetId, status: 'CONFIRMED' as const, conflictReason: undefined }
+            : c
+        ),
+        history: [...(prev.history || []), hist],
+        updatedAt: new Date().toISOString(),
+      }));
+    }
+  };
+
+  const handleRecordPickup = (commitmentId: string) => {
+    const existing = (workspace.commitments || []).find((c) => c.id === commitmentId);
+    if (!existing) return;
+    const hist = createHistoryEntry(
+      'RECORD_PICKUP',
+      `Recorded physical equipment pickup for request ${existing.requestId} (Asset ${existing.assetId}).`,
+      existing.requestId,
+      existing.assetId
+    );
+    updateWorkspace((prev) => ({
+      ...prev,
+      commitments: (prev.commitments || []).map((c) =>
+        c.id === commitmentId
+          ? { ...c, status: 'PICKED_UP' as const, pickedUpAt: new Date().toISOString() }
+          : c
+      ),
+      history: [...(prev.history || []), hist],
+      updatedAt: new Date().toISOString(),
+    }));
+  };
+
+  // CSV intake handlers
+  const handleImportRequests = (newRequests: LoanRequest[], replace: boolean) => {
+    const hist = createHistoryEntry(
+      'BATCH_IMPORTED',
+      `Imported ${newRequests.length} requests via CSV (${replace ? 'replaced batch' : 'appended'}).`
+    );
+    updateWorkspace((prev) => {
+      let mergedRequests: LoanRequest[];
+      let updatedCommitments = prev.commitments || [];
+      if (replace) {
+        mergedRequests = newRequests;
+        const newReqIds = new Set(newRequests.map((r) => r.id));
+        updatedCommitments = updatedCommitments.filter((c) => newReqIds.has(c.requestId));
+      } else {
+        const existingIds = new Set(prev.requests.map((r) => r.id.toLowerCase()));
+        const uniqueIncoming = newRequests.filter((r) => !existingIds.has(r.id.toLowerCase()));
+        mergedRequests = [...prev.requests, ...uniqueIncoming];
+      }
+      return {
+        ...prev,
+        requests: mergedRequests,
+        commitments: updatedCommitments,
+        history: [...(prev.history || []), hist],
+        updatedAt: new Date().toISOString(),
+      };
+    });
+    setCurrentScenarioId('custom');
+  };
+
+  const handleImportInventory = (newLaptops: LaptopAsset[], replace: boolean) => {
+    const hist = createHistoryEntry(
+      'BATCH_IMPORTED',
+      `Imported ${newLaptops.length} inventory laptops via CSV (${replace ? 'replaced batch' : 'appended'}).`
+    );
+    updateWorkspace((prev) => {
+      let mergedLaptops: LaptopAsset[];
+      if (replace) {
+        mergedLaptops = newLaptops;
+      } else {
+        const existingIds = new Set(prev.laptops.map((l) => l.id.toLowerCase()));
+        const uniqueIncoming = newLaptops.filter((l) => !existingIds.has(l.id.toLowerCase()));
+        mergedLaptops = [...prev.laptops, ...uniqueIncoming];
+      }
+      return {
+        ...prev,
+        laptops: mergedLaptops,
+        history: [...(prev.history || []), hist],
+        updatedAt: new Date().toISOString(),
+      };
+    });
+    setCurrentScenarioId('custom');
+  };
+
   // Request actions
   const handleAddRequest = (newReq: LoanRequest): { success: boolean; error?: string } => {
     if (workspace.requests.some((r) => r.id.toLowerCase() === newReq.id.toLowerCase())) {
@@ -368,6 +541,11 @@ export const App: React.FC = () => {
         onSelectScenario={handleSelectScenario}
         onExportBackup={handleExportBackup}
         onImportBackup={handleImportBackup}
+        onOpenCsvIntake={() => setIsCsvIntakeOpen(true)}
+        onOpenPickupExport={() => setIsPickupExportOpen(true)}
+        onOpenBatchHistory={() => setIsBatchHistoryOpen(true)}
+        historyCount={workspace.history?.length || 0}
+        conflictCount={batchAllocation.needsReviewCount}
       />
 
       {/* Main Workspace Layout */}
@@ -387,6 +565,15 @@ export const App: React.FC = () => {
               activePreviewAssetId={activePreview?.targetAssetId || null}
               onSelectRepairCandidate={handleTriggerPreview}
               onClosePreview={handleClosePreview}
+              combinedOutcomes={batchAllocation.combinedOutcomes}
+              confirmedCount={batchAllocation.confirmedCount}
+              needsReviewCount={batchAllocation.needsReviewCount}
+              pickedUpCount={batchAllocation.pickedUpCount}
+              proposedCount={batchAllocation.proposedCount}
+              onConfirmPairing={handleConfirmPairing}
+              onReleaseCommitment={handleReleaseCommitment}
+              onResolveConflict={handleResolveConflict}
+              onRecordPickup={handleRecordPickup}
             />
 
             <Inspector
@@ -397,6 +584,11 @@ export const App: React.FC = () => {
               onNavigateToInventory={handleNavigateToInventory}
               activePreview={activePreview}
               onClosePreview={handleClosePreview}
+              commitment={(workspace.commitments || []).find((c) => c.requestId === activeSelectedRequest?.id) || null}
+              onConfirmPairing={handleConfirmPairing}
+              onReleaseCommitment={handleReleaseCommitment}
+              onResolveConflict={handleResolveConflict}
+              onRecordPickup={handleRecordPickup}
             />
           </>
         )}
@@ -422,6 +614,11 @@ export const App: React.FC = () => {
               onNavigateToInventory={handleNavigateToInventory}
               activePreview={activePreview}
               onClosePreview={handleClosePreview}
+              commitment={(workspace.commitments || []).find((c) => c.requestId === activeSelectedRequest?.id) || null}
+              onConfirmPairing={handleConfirmPairing}
+              onReleaseCommitment={handleReleaseCommitment}
+              onResolveConflict={handleResolveConflict}
+              onRecordPickup={handleRecordPickup}
             />
           </>
         )}
@@ -473,6 +670,30 @@ export const App: React.FC = () => {
         confirmLabel="Restore backup"
         onConfirm={handleConfirmRestore}
         onCancel={handleCancelRestore}
+      />
+
+      {/* Spreadsheet Intake Modal */}
+      <CsvIntakeModal
+        isOpen={isCsvIntakeOpen}
+        onClose={() => setIsCsvIntakeOpen(false)}
+        onImportRequests={handleImportRequests}
+        onImportInventory={handleImportInventory}
+      />
+
+      {/* Pickup Plan Handoff Export Modal */}
+      <PickupExportModal
+        isOpen={isPickupExportOpen}
+        onClose={() => setIsPickupExportOpen(false)}
+        requests={workspace.requests}
+        laptops={workspace.laptops}
+        outcomes={batchAllocation.combinedOutcomes}
+      />
+
+      {/* Batch Audit History Modal */}
+      <BatchHistoryModal
+        isOpen={isBatchHistoryOpen}
+        onClose={() => setIsBatchHistoryOpen(false)}
+        history={workspace.history || []}
       />
     </div>
   );

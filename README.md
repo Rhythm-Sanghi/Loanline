@@ -64,11 +64,16 @@ Loanline includes two built-in fictional scenarios to demonstrate transparent ba
 
 ## Key Features
 
+- **Spreadsheet Intake & Validation**: Downloadable CSV templates for requests and inventory with atomic group rejection, row-level error reporting, and replace/append modes.
+- **Coordinator Commitments & Reserved Subgraph**: Distinguish tentative proposals from confirmed promises. Locked commitments reserve equipment and remove vertices from the bipartite graph, optimizing the uncommitted remainder.
+- **Dynamic Stock Conflict Detection (`Needs review`)**: If confirmed inventory enters repair, loses verified charger/battery status, or undergoes spec changes, Loanline alerts coordinators with explicit conflict reasons without silent reassignments.
+- **Desk-Ready Pickup Export**: Grouped by physical campus desk, with Confirmed-Only vs. Full Plan options, batch labels, timestamps, and protection against spreadsheet formula injection.
+- **Audit History & Traceability**: Chronological log of all coordinator lifecycle actions (confirmations, releases, conflict resolutions, and pickups) with opaque identifiers.
 - **Dual-Policy Comparison**: Side-by-side comparison of arrival order first-fit vs. maximum-cardinality augmenting-path matching.
 - **Multi-Repair Comparison Table**: Evaluates competing repair bench options independently, displaying proposal gain, newly served beneficiaries, remaining blockers, and tie ranks.
 - **Evidence Inspector**: Explains every assignment or waitlist status using tested, structured reason codes (`MATCHED_REASSIGNED`, `WAITING_NO_COMPATIBLE`, `WAITING_COMPETITION`).
 - **Scenario Presets & Clean Empty Slate**: Instantly switch between "The Reveal", "Which repair first?", or a completely empty workspace.
-- **Versioned JSON Backup & Restore**: Download portable JSON backups and restore existing batches with strict schema validation. Corrupted files fail gracefully without altering current state.
+- **Versioned JSON Backup & Migration**: Download portable JSON backups and restore existing batches with strict schema validation; automatic v1 to v2 workspace migration.
 - **Client-Side Privacy**: Zero personally identifiable information. Data is stored locally in the browser profile (`localStorage`) with no cloud sync or third-party trackers.
 - **Review-Ready Printing**: CSS print rules (`@media print`) format an official allocation proposal for volunteer desk handoff, clearly marked as *"PROPOSED ASSIGNMENT FOR REVIEW · NON-FINAL"*.
 - **Responsive Mobile Layout**: Fully usable at 390 px mobile viewports for floor volunteers with handheld devices.
@@ -104,13 +109,13 @@ npm run dev
 # 1. TypeScript static typechecking (zero errors)
 npm run typecheck
 
-# 2. Run unit tests and brute-force oracle verification (72 tests)
+# 2. Run unit tests and brute-force oracle verification (98 tests across 7 suites)
 npm test
 
 # 3. Production build
 npm run build
 
-# 4. Playwright E2E browser automation (desktop 1440x900 & mobile 390px)
+# 4. Playwright E2E browser automation (desktop 1440x900 & mobile 390px, 7 passing specs)
 npm run test:e2e
 ```
 
@@ -121,22 +126,27 @@ npm run test:e2e
 ```
 src/
 ├── types/
-│   └── domain.ts            # Core domain contracts (LoanRequest, LaptopAsset, RepairSimulationRow)
+│   └── domain.ts            # Domain contracts (LoanRequest, LaptopAsset, Commitment, CombinedAssignmentOutcome)
 ├── domain/
 │   ├── compatibility.ts     # Pure TypeScript compatibility predicate & reason codes
 │   ├── allocator.ts         # Baseline, least-capable greedy, & augmenting-path bipartite matcher
+│   ├── commitments.ts       # Commitment lifecycle, conflict detection, & subgraph reservation
+│   ├── csv.ts               # Spreadsheet parsing, formula escaping, templates, & pickup export
 │   ├── inspector.ts         # Rationale generation & multi-repair candidate evaluator
 │   └── sampleData.ts        # Presets: Golden Benchmark, Which Repair First, & Empty Workspace
 ├── storage/
-│   └── storage.ts           # LocalStorage persistence, JSON export, and schema validation
+│   └── storage.ts           # LocalStorage v2 persistence, v1->v2 migration, & JSON validation
 ├── components/
-│   ├── Header.tsx           # Brand, scenario selector, JSON backup/restore, navigation
+│   ├── Header.tsx           # Brand, scenario selector, CSV modals, history, JSON backup/restore
 │   ├── PolicyComparison.tsx # Dual policy comparison cards
-│   ├── PlanView.tsx         # Main allocation table & print proposal container
+│   ├── PlanView.tsx         # Main allocation table, commitment badges, & row actions
 │   ├── RepairComparisonTable.tsx # Multi-repair candidate prioritization table
 │   ├── RequestsView.tsx     # Privacy-first request management form & table
 │   ├── InventoryView.tsx    # Refurbished stock tracker with verification flags
 │   ├── Inspector.tsx        # 340 px evidence and constraint inspector panel
+│   ├── CsvIntakeModal.tsx   # Spreadsheet intake dialog with templates & row-level error reporting
+│   ├── PickupExportModal.tsx # Desk-ready pickup handoff CSV export with formula injection defense
+│   ├── BatchHistoryModal.tsx # Audit log dialog with chronological event history
 │   ├── RepairPreviewDrawer.tsx # Amber non-mutating repair preview banner
 │   └── ConfirmModal.tsx     # Accessible confirmation dialog with focus trap
 ├── styles/
@@ -146,16 +156,21 @@ src/
 └── test/
     ├── compatibility.test.ts # Edge condition and multi-constraint unit tests
     ├── allocator.test.ts     # Both benchmark fixtures, least-capable heuristic, tie-breaking
-    ├── inspector.test.ts     # Multi-repair evaluations, ties, preview non-mutation, charger checks
-    ├── storage.test.ts       # Serialization, JSON backup/restore validation, corruption recovery
-    └── oracle.test.ts        # Seeded exponential brute-force oracle (15 trials)
+    ├── commitments.test.ts   # Commitment validation, conflict detection, & pickup tracking
+    ├── csv.test.ts           # Formula injection escaping, template generation, row errors
+    ├── inspector.test.ts     # Multi-repair evaluations, ties, preview non-mutation
+    ├── storage.test.ts       # Serialization, v1->v2 migration, restore validation
+    └── oracle.test.ts        # Seeded exponential brute-force oracle & subgraph verification (25 trials)
 ```
 
 ---
 
 ## Documentation Links
 
-- **[docs/operator-guide.md](docs/operator-guide.md)**: Volunteer coordinator operational guide covering inventory verification, waiting requests, repair comparison, and print handoff.
+- **[docs/operator-guide.md](docs/operator-guide.md)**: Volunteer coordinator operational guide covering CSV intake, physical verification, commitments, conflict resolution, and pickup handoff.
+- **[docs/pilot-invitation.md](docs/pilot-invitation.md)**: 20-minute uncoached pilot invitation for campus library and IT support desks.
+- **[docs/pilot-observation.md](docs/pilot-observation.md)**: Structured observation protocol and scoring sheet with 5 timed tasks and usability metrics.
+- **[docs/release-notes.md](docs/release-notes.md)**: Versioned release notes and documented prototype limitations.
 - **[docs/video-script.md](docs/video-script.md)**: 90-second video walkthrough script covering the matching problem, C vs. D vs. E repair trade-off, and print isolation.
 - **[docs/pilot-script.md](docs/pilot-script.md)**: 5-minute uncoached interview script for campus lending coordinators with attribution and ethics.
 - **[docs/algorithm.md](docs/algorithm.md)**: Formal mathematical specification, transversal matroid proof sketch, worked sample, and guarantees.

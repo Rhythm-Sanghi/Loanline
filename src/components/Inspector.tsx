@@ -4,6 +4,7 @@ import {
   LaptopAsset,
   AllocationResult,
   RepairPreview,
+  Commitment,
 } from '../types/domain';
 import { explainRequest, isSampleRevealApplicable } from '../domain/inspector';
 
@@ -15,6 +16,11 @@ interface InspectorProps {
   onNavigateToInventory?: (assetId: string) => void;
   activePreview?: RepairPreview | null;
   onClosePreview?: () => void;
+  commitment?: Commitment | null;
+  onConfirmPairing?: (requestId: string, assetId: string) => void;
+  onReleaseCommitment?: (commitmentId: string) => void;
+  onResolveConflict?: (commitmentId: string, action: 'release' | 'reassign', newAssetId?: string) => void;
+  onRecordPickup?: (commitmentId: string) => void;
 }
 
 export const Inspector: React.FC<InspectorProps> = ({
@@ -25,6 +31,11 @@ export const Inspector: React.FC<InspectorProps> = ({
   onNavigateToInventory,
   activePreview,
   onClosePreview,
+  commitment,
+  onConfirmPairing,
+  onReleaseCommitment,
+  onResolveConflict,
+  onRecordPickup,
 }) => {
   if (!selectedRequest) {
     return (
@@ -79,12 +90,28 @@ export const Inspector: React.FC<InspectorProps> = ({
         </div>
 
         {/* Status & Change Badges */}
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-          {explanation.isMatched ? (
-            <span className="badge badge-matched">
-              Matched: {explanation.assignedAssetId}
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {commitment?.status === 'CONFIRMED' && (
+            <span className="badge" style={{ background: '#276749', color: '#fff' }}>
+              Confirmed Commitment: {commitment.assetId}
             </span>
-          ) : (
+          )}
+          {commitment?.status === 'NEEDS_REVIEW' && (
+            <span className="badge" style={{ background: '#C53030', color: '#fff' }}>
+              Needs Review: {commitment.assetId}
+            </span>
+          )}
+          {commitment?.status === 'PICKED_UP' && (
+            <span className="badge" style={{ background: '#2B6CB0', color: '#fff' }}>
+              Picked Up: {commitment.assetId}
+            </span>
+          )}
+          {!commitment && explanation.isMatched && (
+            <span className="badge badge-matched">
+              Proposed: {explanation.assignedAssetId}
+            </span>
+          )}
+          {!commitment && !explanation.isMatched && (
             <span className="badge badge-waiting">Waiting in Queue</span>
           )}
 
@@ -94,6 +121,89 @@ export const Inspector: React.FC<InspectorProps> = ({
             </span>
           )}
         </div>
+
+        {/* Commitment Action Bar / Conflict Callout */}
+        {commitment?.status === 'NEEDS_REVIEW' && (
+          <div
+            style={{
+              backgroundColor: '#FDF2F2',
+              border: '1px solid #E05252',
+              borderRadius: '4px',
+              padding: '8px 10px',
+              fontSize: '0.8125rem',
+              color: '#991B1B',
+              lineHeight: 1.4,
+            }}
+          >
+            <strong>⚠️ Commitment Conflict (Needs Review):</strong> {commitment.conflictReason}
+            <div style={{ marginTop: '8px', display: 'flex', gap: '8px' }}>
+              {onResolveConflict && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-warning"
+                  onClick={() => onResolveConflict(commitment.id, 'release')}
+                >
+                  Resolve Conflict (Release)
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {commitment?.status === 'CONFIRMED' && (
+          <div
+            style={{
+              backgroundColor: '#F0F5F0',
+              border: '1px solid #455D45',
+              borderRadius: '4px',
+              padding: '8px 10px',
+              fontSize: '0.8125rem',
+              color: '#273827',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+          >
+            <span>
+              <strong>Confirmed:</strong> Locked to {commitment.assetId}.
+            </span>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              {onRecordPickup && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => onRecordPickup(commitment.id)}
+                  title="Mark loan as physically picked up"
+                >
+                  Record Pickup
+                </button>
+              )}
+              {onReleaseCommitment && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onReleaseCommitment(commitment.id)}
+                  title="Release commitment"
+                >
+                  Release
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!commitment && explanation.assignedAssetId && onConfirmPairing && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4px' }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => onConfirmPairing(selectedRequest.id, explanation.assignedAssetId!)}
+              title={`Confirm assignment of ${explanation.assignedAssetId} to ${selectedRequest.id}`}
+            >
+              Confirm Pairing ({explanation.assignedAssetId})
+            </button>
+          </div>
+        )}
 
         {/* First-Screen Callout for Q-02 (Dynamically derived from current state) */}
         {showSampleReveal && lt01 && lt02 && (
