@@ -416,6 +416,45 @@ test.describe('Loanline E2E Verification & Judge Route', () => {
     await expect(reqTable.locator('tr', { hasText: 'CUSTOM-Q1' })).toBeVisible();
   });
 
+  test('automatically upgrades from v1 workspace in localStorage to v2 on startup', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Desktop only');
+
+    // 1. Navigate and pre-seed localStorage with v1 workspace format (no commitments, no history, version: 1)
+    await page.goto('/');
+    await page.evaluate(() => {
+      const v1Data = {
+        version: 1,
+        requests: [
+          { id: 'V1-Q1', queueTimestamp: '2026-11-20T09:00:00Z', allowedDesks: ['North'], minRamGb: 8, batteryRequired: false },
+        ],
+        laptops: [
+          { id: 'V1-LT1', pickupDesk: 'North', ramGb: 8, chargerVerified: 'yes', batteryVerified: 'yes', status: 'Ready' },
+        ],
+        updatedAt: '2026-11-20T09:30:00Z',
+      };
+      localStorage.setItem('loanline_workspace_v1', JSON.stringify(v1Data));
+    });
+
+    // 2. Reload page to trigger upgrade on load
+    await page.reload();
+
+    // 3. Verify that v1 data loaded and was upgraded cleanly
+    const reqTable = page.locator('.table-requests');
+    await expect(reqTable.locator('tr', { hasText: 'V1-Q1' })).toBeVisible();
+    await expect(reqTable.locator('tr', { hasText: 'V1-Q1' })).toContainText('V1-LT1');
+
+    // 4. Verify that v2 features work on the upgraded workspace (confirm pairing, history)
+    await page.locator('.table-requests tr', { hasText: 'V1-Q1' }).getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.locator('.table-requests tr', { hasText: 'V1-Q1' })).toContainText('Confirmed');
+
+    // Check history modal
+    await page.getByRole('button', { name: /History/i }).click();
+    const historyModal = page.locator('.modal-dialog', { hasText: 'Batch Audit History' });
+    await expect(historyModal).toBeVisible();
+    await expect(historyModal).toContainText('CONFIRM PAIRING');
+    await historyModal.getByRole('button', { name: 'Close' }).first().click();
+  });
+
   test('end-to-end acceptance: commitment confirmation, repair simulation preservation, conflict detection, pickup export exclusion, reload persistence, conflict resolution, and explicit pickup completion', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop-chrome', 'Desktop only');
 
@@ -477,6 +516,11 @@ test.describe('Loanline E2E Verification & Judge Route', () => {
     await expect(q2Row).toContainText('Device in Repair');
     await expect(planHeader).toContainText('1 Needs Review');
 
+    // Verify that the app neither silently reassigns Q2 nor offers A to someone else
+    await expect(q2Row).toContainText('A');
+    const q1Row = reqTable.locator('tr', { hasText: 'Q1' });
+    await expect(q1Row).toContainText('B');
+
     // 6. A pickup export excludes the conflicted row
     await page.getByRole('button', { name: 'Pickup CSV' }).click();
     const pickupModal = page.locator('.modal-dialog', { hasText: 'Pickup Plan Handoff · CSV Export' });
@@ -492,6 +536,8 @@ test.describe('Loanline E2E Verification & Judge Route', () => {
     await page.reload();
     await expect(page.locator('.table-requests tr', { hasText: 'Q2' })).toContainText('Needs review');
     await expect(page.locator('.table-requests tr', { hasText: 'Q2' })).toContainText('Device in Repair');
+    await expect(page.locator('.table-requests tr', { hasText: 'Q2' })).toContainText('A');
+    await expect(page.locator('.table-requests tr', { hasText: 'Q1' })).toContainText('B');
     await expect(page.locator('.table-requests tbody tr')).toHaveCount(4);
 
     // Verify audit history log survived
