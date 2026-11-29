@@ -67,7 +67,7 @@ Loanline includes two built-in fictional scenarios to demonstrate transparent ba
 - **Spreadsheet Intake & Validation**: Downloadable CSV templates for requests and inventory with atomic group rejection, row-level error reporting, and replace/append modes.
 - **Coordinator Commitments & Reserved Subgraph**: Distinguish tentative proposals from confirmed promises. Locked commitments reserve equipment and remove vertices from the bipartite graph, optimizing the uncommitted remainder.
 - **Dynamic Stock Conflict Detection (`Needs review`)**: If confirmed inventory enters repair, loses verified charger/battery status, or undergoes spec changes, Loanline alerts coordinators with explicit conflict reasons without silent reassignments.
-- **Desk-Ready Pickup Export**: Grouped by physical campus desk, with Confirmed-Only vs. Full Plan options, batch labels, timestamps, and protection against spreadsheet formula injection.
+- **Desk-Ready Pickup Export**: Grouped by physical campus desk, with Confirmed-Only (strictly awaiting pickup) vs. Full Plan options, batch labels, timestamps, and protection against spreadsheet formula injection.
 - **Audit History & Traceability**: Chronological log of all coordinator lifecycle actions (confirmations, releases, conflict resolutions, and pickups) with opaque identifiers.
 - **Dual-Policy Comparison**: Side-by-side comparison of arrival order first-fit vs. maximum-cardinality augmenting-path matching.
 - **Multi-Repair Comparison Table**: Evaluates competing repair bench options independently, displaying proposal gain, newly served beneficiaries, remaining blockers, and tie ranks.
@@ -76,7 +76,7 @@ Loanline includes two built-in fictional scenarios to demonstrate transparent ba
 - **Versioned JSON Backup & Migration**: Download portable JSON backups and restore existing batches with strict schema validation; automatic v1 to v2 workspace migration.
 - **Client-Side Privacy**: Zero personally identifiable information. Data is stored locally in the browser profile (`localStorage`) with no cloud sync or third-party trackers.
 - **Review-Ready Printing**: CSS print rules (`@media print`) format an official allocation proposal for volunteer desk handoff, clearly marked as *"PROPOSED ASSIGNMENT FOR REVIEW · NON-FINAL"*.
-- **Responsive Mobile Layout**: Fully usable at 390 px mobile viewports for floor volunteers with handheld devices.
+- **Responsive Viewports & Accessibility**: Verified across 320 px, 390 px, 768 px, and desktop widths with zero page-level horizontal overflow, sticky action columns for mobile Confirm and Simulate, scoped table keyboard navigation, and modal dialogs with focus trapping and restore.
 
 ![Repair Preview Simulation](docs/screenshots/repair-preview.png)
 
@@ -109,14 +109,17 @@ npm run dev
 # 1. TypeScript static typechecking (zero errors)
 npm run typecheck
 
-# 2. Run unit tests and brute-force oracle verification (98 tests across 7 suites)
+# 2. Run unit tests and brute-force oracle verification (100 tests across 7 suites)
 npm test
 
 # 3. Production build
 npm run build
 
-# 4. Playwright E2E browser automation (desktop 1440x900 & mobile 390px, 7 passing specs)
+# 4. Playwright E2E browser automation (12 passing specs across viewports and workflows)
 npm run test:e2e
+
+# 5. Capture fresh documentation screenshots (isolated from normal test runs)
+npm run screenshots
 ```
 
 ---
@@ -136,6 +139,8 @@ src/
 │   └── sampleData.ts        # Presets: Golden Benchmark, Which Repair First, & Empty Workspace
 ├── storage/
 │   └── storage.ts           # LocalStorage v2 persistence, v1->v2 migration, & JSON validation
+├── hooks/
+│   └── useModalFocusTrap.ts # Accessible dialog focus trap, keyboard wrap, and restore hook
 ├── components/
 │   ├── Header.tsx           # Brand, scenario selector, CSV modals, history, JSON backup/restore
 │   ├── PolicyComparison.tsx # Dual policy comparison cards

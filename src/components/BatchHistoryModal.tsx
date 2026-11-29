@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { HistoryEntry } from '../types/domain';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface BatchHistoryModalProps {
   isOpen: boolean;
@@ -12,6 +13,14 @@ export const BatchHistoryModal: React.FC<BatchHistoryModalProps> = ({
   onClose,
   history,
 }) => {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const { dialogRef } = useModalFocusTrap({
+    isOpen,
+    onClose,
+    initialFocusRef: closeBtnRef,
+  });
+
   if (!isOpen) return null;
 
   const sortedHistory = [...history].sort(
@@ -27,10 +36,12 @@ export const BatchHistoryModal: React.FC<BatchHistoryModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
         className="modal-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="batch-history-title"
+        tabIndex={-1}
         style={{ maxWidth: '680px' }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
@@ -42,7 +53,13 @@ export const BatchHistoryModal: React.FC<BatchHistoryModalProps> = ({
               Logged coordinator commitments, conflict resolutions, and desk pickups ({history.length} events)
             </span>
           </div>
-          <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Close">
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="btn btn-sm"
+            onClick={onClose}
+            aria-label="Close"
+          >
             ✕
           </button>
         </div>

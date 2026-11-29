@@ -6,6 +6,7 @@ import {
   parseRequestsCsv,
   parseInventoryCsv,
 } from '../domain/csv';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface CsvIntakeModalProps {
   isOpen: boolean;
@@ -33,6 +34,11 @@ export const CsvIntakeModal: React.FC<CsvIntakeModalProps> = ({
   const [parsedLaptops, setParsedLaptops] = useState<LaptopAsset[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [totalRows, setTotalRows] = useState<number>(0);
+
+  const { dialogRef } = useModalFocusTrap({
+    isOpen,
+    onClose,
+  });
 
   if (!isOpen) return null;
 
@@ -111,10 +117,12 @@ export const CsvIntakeModal: React.FC<CsvIntakeModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
         className="modal-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="csv-intake-title"
+        tabIndex={-1}
         style={{ maxWidth: '640px' }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>

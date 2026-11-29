@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface ConfirmModalProps {
   isOpen: boolean;
@@ -18,29 +19,12 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onCancel,
 }) => {
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
-  const previouslyFocusedElement = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      previouslyFocusedElement.current = document.activeElement as HTMLElement | null;
-      // Focus cancel button by default to avoid accidental confirmation
-      cancelBtnRef.current?.focus();
-
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          onCancel();
-        }
-      };
-
-      window.addEventListener('keydown', handleKeyDown);
-      return () => {
-        window.removeEventListener('keydown', handleKeyDown);
-      };
-    } else if (previouslyFocusedElement.current) {
-      previouslyFocusedElement.current.focus();
-    }
-  }, [isOpen, onCancel]);
+  const { dialogRef } = useModalFocusTrap({
+    isOpen,
+    onClose: onCancel,
+    initialFocusRef: cancelBtnRef,
+  });
 
   if (!isOpen) return null;
 
@@ -53,10 +37,12 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
         className="modal-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-modal-title"
+        tabIndex={-1}
       >
         <h3 id="confirm-modal-title" className="modal-title">
           {title}

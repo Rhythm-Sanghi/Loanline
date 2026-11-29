@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useRef } from 'react';
 import {
   LoanRequest,
   LaptopAsset,
@@ -60,29 +60,31 @@ export const PlanView: React.FC<PlanViewProps> = ({
   const activeResult =
     selectedPolicy === 'recommended' ? recommendedResult : baselineResult;
 
-  // Keyboard navigation up and down rows
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) {
-        return;
-      }
-      if (requests.length === 0) return;
+  const tableRef = useRef<HTMLTableElement | null>(null);
 
+  // Keyboard navigation up and down rows, strictly scoped to the allocation table
+  const handleTableKeyDown = (e: React.KeyboardEvent<HTMLTableElement>) => {
+    if (requests.length === 0) return;
+
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
       const currentIndex = requests.findIndex((r) => r.id === selectedRequestId);
+      let nextIndex = 0;
       if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        const nextIndex = currentIndex < requests.length - 1 ? currentIndex + 1 : 0;
-        onSelectRequest(requests[nextIndex].id);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        const prevIndex = currentIndex > 0 ? currentIndex - 1 : requests.length - 1;
-        onSelectRequest(requests[prevIndex].id);
+        nextIndex = currentIndex < requests.length - 1 ? currentIndex + 1 : 0;
+      } else {
+        nextIndex = currentIndex > 0 ? currentIndex - 1 : requests.length - 1;
       }
-    };
+      const nextReq = requests[nextIndex];
+      onSelectRequest(nextReq.id);
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [requests, selectedRequestId, onSelectRequest]);
+      // Move DOM focus to the newly selected row
+      const targetRow = tableRef.current?.querySelector<HTMLTableRowElement>(
+        `tr[data-request-id="${nextReq.id}"]`
+      );
+      targetRow?.focus();
+    }
+  };
 
   return (
     <div className="content-work-area">
@@ -140,10 +142,23 @@ export const PlanView: React.FC<PlanViewProps> = ({
               Selected: <strong className="mono-val">{selectedRequestId || 'None'}</strong> — Recommendation is computed around active coordinator commitments.
             </p>
           </div>
+          <a
+            href="#evidence-inspector"
+            className="btn btn-sm mobile-inspector-jump"
+            title="Jump to Evidence Inspector"
+          >
+            Inspector ↓
+          </a>
         </div>
 
         <div className="table-container">
-          <table className="data-table table-requests" role="grid" aria-label="Lending desk batch allocation">
+          <table
+            ref={tableRef}
+            className="data-table table-requests"
+            role="grid"
+            aria-label="Lending desk batch allocation"
+            onKeyDown={handleTableKeyDown}
+          >
             <thead>
               <tr>
                 <th scope="col">Status</th>
@@ -182,12 +197,17 @@ export const PlanView: React.FC<PlanViewProps> = ({
                   return (
                     <tr
                       key={req.id}
+                      data-request-id={req.id}
                       onClick={() => onSelectRequest(req.id)}
                       className={`${isSelected ? 'selected' : ''} ${isChanged ? 'table-row-changed' : ''}`}
                       role="row"
                       aria-selected={isSelected}
                       tabIndex={0}
                       onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) {
+                          // Child button (e.g. Confirm, Pickup, Release) is focused; let native activation handle Enter/Space.
+                          return;
+                        }
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
                           onSelectRequest(req.id);

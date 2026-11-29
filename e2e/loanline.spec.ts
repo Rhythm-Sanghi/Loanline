@@ -55,9 +55,11 @@ test.describe('Loanline E2E Verification & Judge Route', () => {
     await expect(inspector).toContainText('one more compatible proposal on the same fictional stock');
     await expect(page.locator('.panel', { hasText: 'Batch Requests' }).locator('.panel-subtitle')).toContainText('Selected: Q-02');
 
-    // Capture screenshot: recommendation with Q-02 selected
-    const q02ScreenshotPath = path.resolve(process.cwd(), 'docs/screenshots/q02-selected.png');
-    await page.screenshot({ path: q02ScreenshotPath, fullPage: true });
+    // Capture screenshot: recommendation with Q-02 selected (isolated from normal test runs)
+    if (process.env.UPDATE_SCREENSHOTS === 'true') {
+      const q02ScreenshotPath = path.resolve(process.cwd(), 'docs/screenshots/q02-selected.png');
+      await page.screenshot({ path: q02ScreenshotPath, fullPage: true });
+    }
 
     // 6. Select Q-04 and verify structured incompatibility explanation
     await q4Row.click();
@@ -95,9 +97,11 @@ test.describe('Loanline E2E Verification & Judge Route', () => {
     await page.emulateMedia({ media: 'screen' });
     await expect(previewBanner).toBeVisible();
 
-    // Capture screenshot: LT-04 repair preview
-    const previewScreenshotPath = path.resolve(process.cwd(), 'docs/screenshots/repair-preview.png');
-    await page.screenshot({ path: previewScreenshotPath, fullPage: true });
+    // Capture screenshot: LT-04 repair preview (isolated from normal test runs)
+    if (process.env.UPDATE_SCREENSHOTS === 'true') {
+      const previewScreenshotPath = path.resolve(process.cwd(), 'docs/screenshots/repair-preview.png');
+      await page.screenshot({ path: previewScreenshotPath, fullPage: true });
+    }
 
     // Close preview
     const closePreviewBtn = page.getByRole('button', { name: /Close.*preview/i });
@@ -627,8 +631,269 @@ test.describe('Loanline E2E Verification & Judge Route', () => {
     await expect(inspector).toBeVisible();
     await expect(inspector).toContainText('Q-02');
 
-    // Capture mobile screenshot
-    const mobileScreenshotPath = path.resolve(process.cwd(), 'docs/screenshots/mobile-inspector.png');
-    await page.screenshot({ path: mobileScreenshotPath, fullPage: true });
+    // Capture mobile screenshot (isolated from normal test runs)
+    if (process.env.UPDATE_SCREENSHOTS === 'true') {
+      const mobileScreenshotPath = path.resolve(process.cwd(), 'docs/screenshots/mobile-inspector.png');
+      await page.screenshot({ path: mobileScreenshotPath, fullPage: true });
+    }
+  });
+
+  test('browser regressions: zero horizontal overflow across 320, 390, 768, and 1440px with mobile Confirm and Simulate', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Run multi-viewport checks on desktop runner');
+
+    const widths = [320, 390, 768, 1440];
+
+    for (const w of widths) {
+      await page.setViewportSize({ width: w, height: 800 });
+      await page.goto('/');
+
+      // Check Sample 1 ("The Reveal") page-level horizontal overflow
+      const overflowS1 = await page.evaluate(() => {
+        return document.documentElement.scrollWidth > document.documentElement.clientWidth;
+      });
+      expect(overflowS1, `Expected zero page-level horizontal overflow at ${w}px in Sample 1`).toBe(false);
+
+      // Verify scenario selector stays fully inside the viewport
+      const scenarioSelect = page.locator('#scenario-select');
+      await expect(scenarioSelect).toBeVisible();
+      const sBox = await scenarioSelect.boundingBox();
+      expect(sBox, `Scenario select should have bounding box at ${w}px`).not.toBeNull();
+      expect(sBox!.x + sBox!.width).toBeLessThanOrEqual(w + 2);
+
+      // Switch to Sample 2 ("Which repair first?")
+      await scenarioSelect.selectOption('which-repair-first');
+      await expect(page.locator('.brand-badge')).toContainText('Which repair first');
+
+      // Check Sample 2 page-level horizontal overflow
+      const overflowS2 = await page.evaluate(() => {
+        return document.documentElement.scrollWidth > document.documentElement.clientWidth;
+      });
+      expect(overflowS2, `Expected zero page-level horizontal overflow at ${w}px in Sample 2`).toBe(false);
+
+      const sBox2 = await scenarioSelect.boundingBox();
+      expect(sBox2!.x + sBox2!.width).toBeLessThanOrEqual(w + 2);
+    }
+
+    // Narrowest width (320px): exercise mobile Confirm, Simulate, and Evidence Inspector jump
+    await page.setViewportSize({ width: 320, height: 750 });
+    await page.goto('/');
+    await page.locator('#scenario-select').selectOption('which-repair-first');
+    await expect(page.locator('.brand-badge')).toContainText('Which repair first');
+
+    // 1. Mobile Confirm: Confirm Q2 -> A directly in table
+    const q2Row = page.locator('.table-requests tr', { hasText: 'Q2' });
+    const confirmBtn = q2Row.getByRole('button', { name: 'Confirm' });
+    await expect(confirmBtn).toBeVisible();
+    await confirmBtn.click();
+    await expect(q2Row).toContainText('Confirmed');
+    await expect(page.locator('.panel', { hasText: 'Batch Requests' })).toContainText('1 Confirmed');
+
+    // 2. Mobile Simulate: Simulate Candidate C in repair candidates table
+    const rowC = page.locator('.table-repairs tbody tr').filter({ has: page.locator('.mono-val', { hasText: /^C$/ }) });
+    const simulateBtn = rowC.getByRole('button', { name: 'Simulate' });
+    await expect(simulateBtn).toBeVisible();
+    await simulateBtn.click();
+
+    const previewBanner = page.locator('.banner-preview');
+    await expect(previewBanner).toBeVisible();
+    await expect(previewBanner).toContainText('Simulating C');
+
+    // Close preview
+    await page.getByRole('button', { name: /Close.*preview/i }).click();
+    await expect(previewBanner).not.toBeVisible();
+
+    // 3. Evidence Inspector jump: click mobile jump link
+    const inspectorJump = page.locator('.mobile-inspector-jump');
+    await expect(inspectorJump).toBeVisible();
+    await inspectorJump.click();
+    await expect(page.locator('#evidence-inspector')).toBeVisible();
+  });
+
+  test('scoped table keyboard navigation, Enter and Space row button activation', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Desktop runner only');
+
+    await page.goto('/');
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+
+    // 1. Scope navigation to the allocation table
+    const q1Row = page.locator('.table-requests tr', { hasText: 'Q-01' });
+    const q2Row = page.locator('.table-requests tr', { hasText: 'Q-02' });
+    const inspector = page.locator('.inspector-panel');
+
+    // Focus row Q-01
+    await q1Row.click();
+    await expect(inspector).toContainText('Q-01');
+
+    // Press ArrowDown inside table: navigates to Q-02 and sets focus
+    await page.keyboard.press('ArrowDown');
+    await expect(inspector).toContainText('Q-02');
+    await expect(q2Row).toBeFocused();
+
+    // Press ArrowUp inside table: navigates back to Q-01 and sets focus
+    await page.keyboard.press('ArrowUp');
+    await expect(inspector).toContainText('Q-01');
+    await expect(q1Row).toBeFocused();
+
+    // Focus an element outside the table (e.g. Intake CSV button)
+    const intakeBtn = page.getByRole('button', { name: 'Intake CSV' });
+    await intakeBtn.focus();
+    await expect(intakeBtn).toBeFocused();
+
+    // Arrow keys while focused outside table do NOT change table selection
+    await page.keyboard.press('ArrowDown');
+    // Table selection remains Q-01
+    await expect(inspector).toContainText('Q-01');
+
+    // 2. Enter and Space activate focused row buttons exactly once
+    const scenarioSelect = page.locator('#scenario-select');
+    await scenarioSelect.selectOption('which-repair-first');
+    await expect(page.locator('.brand-badge')).toContainText('Which repair first');
+
+    const rowQ1 = page.locator('.table-requests tr', { hasText: 'Q1' });
+    const confirmQ1Btn = rowQ1.getByRole('button', { name: 'Confirm' });
+    await confirmQ1Btn.focus();
+    await expect(confirmQ1Btn).toBeFocused();
+
+    // Press Enter to confirm Q1 -> B
+    await page.keyboard.press('Enter');
+    await expect(rowQ1).toContainText('Confirmed');
+    await expect(page.locator('.panel', { hasText: 'Batch Requests' })).toContainText('1 Confirmed');
+
+    // Focus Confirm on row Q2
+    const rowQ2 = page.locator('.table-requests tr', { hasText: 'Q2' });
+    const confirmQ2Btn = rowQ2.getByRole('button', { name: 'Confirm' });
+    await confirmQ2Btn.focus();
+    await expect(confirmQ2Btn).toBeFocused();
+
+    // Press Space to confirm Q2 -> A
+    await page.keyboard.press('Space');
+    await expect(rowQ2).toContainText('Confirmed');
+    await expect(page.locator('.panel', { hasText: 'Batch Requests' })).toContainText('2 Confirmed');
+  });
+
+  test('accessible modal focus trap, Escape closure, and focus return to opener', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Desktop runner only');
+
+    await page.goto('/');
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+
+    // 1. Reset confirmation modal
+    const resetBtn = page.getByRole('button', { name: 'Reset sample' });
+    await resetBtn.focus();
+    await resetBtn.click();
+
+    const resetModal = page.locator('.modal-dialog', { hasText: /Reset workspace/i });
+    await expect(resetModal).toBeVisible();
+
+    // Focus moved inside dialog
+    const focusedInReset = page.locator('.modal-dialog button:focus');
+    await expect(focusedInReset).toBeVisible();
+
+    // Tab wraps within modal
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.modal-dialog button:focus')).toBeVisible();
+
+    // Shift+Tab wraps backward within modal
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.locator('.modal-dialog button:focus')).toBeVisible();
+
+    // Escape closes modal and returns focus to opener
+    await page.keyboard.press('Escape');
+    await expect(resetModal).not.toBeVisible();
+    await expect(resetBtn).toBeFocused();
+
+    // 2. Pickup CSV modal
+    const pickupBtn = page.getByRole('button', { name: 'Pickup CSV' });
+    await pickupBtn.focus();
+    await pickupBtn.click();
+
+    const pickupModal = page.locator('.modal-dialog', { hasText: 'Pickup Plan Handoff · CSV Export' });
+    await expect(pickupModal).toBeVisible();
+
+    // Escape closes modal and returns focus to Pickup CSV button
+    await page.keyboard.press('Escape');
+    await expect(pickupModal).not.toBeVisible();
+    await expect(pickupBtn).toBeFocused();
+
+    // 3. Batch History modal
+    const historyBtn = page.getByRole('button', { name: /History/i });
+    await historyBtn.focus();
+    await historyBtn.click();
+
+    const historyModal = page.locator('.modal-dialog', { hasText: 'Batch Audit History' });
+    await expect(historyModal).toBeVisible();
+
+    // Escape closes modal and returns focus to History button
+    await page.keyboard.press('Escape');
+    await expect(historyModal).not.toBeVisible();
+    await expect(historyBtn).toBeFocused();
+
+    // 4. Intake CSV modal
+    const intakeBtn = page.getByRole('button', { name: 'Intake CSV' });
+    await intakeBtn.focus();
+    await intakeBtn.click();
+
+    const intakeModal = page.locator('.modal-dialog', { hasText: 'Spreadsheet Intake · CSV Import' });
+    await expect(intakeModal).toBeVisible();
+
+    // Escape closes modal and returns focus to Intake CSV button
+    await page.keyboard.press('Escape');
+    await expect(intakeModal).not.toBeVisible();
+    await expect(intakeBtn).toBeFocused();
+  });
+
+  test('pickup export confirmed-only mode strictly excludes completed pickups, while Full Plan includes them', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Desktop runner only');
+
+    await page.goto('/');
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+
+    await page.locator('#scenario-select').selectOption('which-repair-first');
+    await expect(page.locator('.brand-badge')).toContainText('Which repair first');
+
+    // 1. Confirm Q2 -> A and Q1 -> B
+    const rowQ2 = page.locator('.table-requests tr', { hasText: 'Q2' });
+    await rowQ2.getByRole('button', { name: 'Confirm' }).click();
+    await expect(rowQ2).toContainText('Confirmed');
+
+    const rowQ1 = page.locator('.table-requests tr', { hasText: 'Q1' });
+    await rowQ1.getByRole('button', { name: 'Confirm' }).click();
+    await expect(rowQ1).toContainText('Confirmed');
+
+    // 2. Mark Q1 as physically picked up
+    await rowQ1.getByRole('button', { name: 'Pickup' }).click();
+    await expect(rowQ1).toContainText('Picked up');
+
+    // At this point:
+    // Q1 is PICKED_UP (physical loan complete)
+    // Q2 is CONFIRMED (awaiting pickup)
+    // Q3 is WAITING
+    // Q4 is WAITING
+
+    // 3. Open Pickup CSV export modal
+    await page.getByRole('button', { name: 'Pickup CSV' }).click();
+    const modal = page.locator('.modal-dialog', { hasText: 'Pickup Plan Handoff · CSV Export' });
+    await expect(modal).toBeVisible();
+
+    // In default Confirmed Handoff Only mode:
+    // Only Q2 (awaiting pickup) is included! Completed pickup Q1 is strictly excluded!
+    await expect(modal).toContainText('Export Summary (1 row):');
+    await expect(modal).toContainText('North Desk: 1 row');
+
+    // Switch to Full Allocation Plan mode:
+    await modal.locator('input[type="radio"]').nth(1).click();
+    // Full plan includes all records (Q1 picked up, Q2 confirmed, Q3 waiting, Q4 waiting = 4 rows)
+    await expect(modal).toContainText('Export Summary (4 rows):');
+
+    // Switch back to Confirmed Handoff Only:
+    await modal.locator('input[type="radio"]').first().click();
+    await expect(modal).toContainText('Export Summary (1 row):');
+
+    // Close modal
+    await page.keyboard.press('Escape');
+    await expect(modal).not.toBeVisible();
   });
 });

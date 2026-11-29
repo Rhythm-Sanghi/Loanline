@@ -77,7 +77,7 @@ export const RepairComparisonTable: React.FC<RepairComparisonTableProps> = ({
       )}
 
       <div className="table-container">
-        <table className="data-table table-repair-candidates" role="grid" aria-label="Repair Candidates Comparison">
+        <table className="data-table table-repairs table-repair-candidates" role="grid" aria-label="Repair Candidates Comparison">
           <thead>
             <tr>
               <th scope="col" style={{ width: '80px' }}>Rank</th>
@@ -105,6 +105,10 @@ export const RepairComparisonTable: React.FC<RepairComparisonTableProps> = ({
                   aria-selected={isSelected}
                   tabIndex={0}
                   onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) {
+                      // Child button (e.g. Simulate, Close) is focused; let native activation handle Enter/Space.
+                      return;
+                    }
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       onSelectCandidate(row.targetAssetId);
