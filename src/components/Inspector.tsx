@@ -60,9 +60,26 @@ export const Inspector: React.FC<InspectorProps> = ({
     baselineResult
   );
 
-  const assignedLaptop = explanation.assignedAssetId
-    ? laptops.find((l) => l.id === explanation.assignedAssetId)
+  const effectiveAssignedAssetId = commitment?.assetId || explanation.assignedAssetId;
+  const assignedLaptop = effectiveAssignedAssetId
+    ? laptops.find((l) => l.id === effectiveAssignedAssetId)
     : null;
+
+  let displayHeadline = explanation.headline;
+  let displaySummary = explanation.summary;
+
+  if (commitment) {
+    if (commitment.status === 'CONFIRMED') {
+      displayHeadline = `Confirmed Commitment (${commitment.assetId})`;
+      displaySummary = `Locked coordinator commitment: assigned to ${commitment.assetId} at ${assignedLaptop ? assignedLaptop.pickupDesk : 'pickup'} desk (${assignedLaptop ? `${assignedLaptop.ramGb} GB RAM` : ''}). Reserved and excluded from dynamic algorithmic optimization.`;
+    } else if (commitment.status === 'PICKED_UP') {
+      displayHeadline = `Completed Loan Handoff (${commitment.assetId})`;
+      displaySummary = `Physical loan completed: equipment ${commitment.assetId} was picked up at ${assignedLaptop ? assignedLaptop.pickupDesk : 'the'} desk. This loan is final and cannot be released or reassigned through ordinary edits.`;
+    } else if (commitment.status === 'NEEDS_REVIEW') {
+      displayHeadline = `Commitment Conflict (${commitment.assetId})`;
+      displaySummary = `Action required: ${commitment.conflictReason || 'Hardware or constraint conflict detected'}. This commitment is held for coordinator review and has not been silently reassigned.`;
+    }
+  }
 
   const lt01 = laptops.find((l) => l.id === 'LT-01');
   const lt02 = laptops.find((l) => l.id === 'LT-02');
@@ -86,7 +103,7 @@ export const Inspector: React.FC<InspectorProps> = ({
               {selectedRequest.id}
             </span>
           </div>
-          <h3 className="inspector-headline">{explanation.headline}</h3>
+          <h3 className="inspector-headline">{displayHeadline}</h3>
         </div>
 
         {/* Status & Change Badges */}
@@ -291,7 +308,7 @@ export const Inspector: React.FC<InspectorProps> = ({
         <div className="inspector-section">
           <span className="inspector-label">Allocation Rationale</span>
           <div className="inspector-summary-box">
-            {explanation.summary}
+            {displaySummary}
           </div>
         </div>
 

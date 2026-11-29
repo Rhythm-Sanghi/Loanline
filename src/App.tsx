@@ -307,7 +307,7 @@ export const App: React.FC = () => {
 
   const handleReleaseCommitment = (commitmentId: string) => {
     const existing = (workspace.commitments || []).find((c) => c.id === commitmentId);
-    if (!existing) return;
+    if (!existing || existing.status === 'PICKED_UP') return;
     const hist = createHistoryEntry(
       'RELEASE_COMMITMENT',
       `Released commitment for request ${existing.requestId} (was paired with ${existing.assetId}).`,
@@ -324,7 +324,7 @@ export const App: React.FC = () => {
 
   const handleResolveConflict = (commitmentId: string, action: 'release' | 'reassign', newAssetId?: string) => {
     const existing = (workspace.commitments || []).find((c) => c.id === commitmentId);
-    if (!existing) return;
+    if (!existing || existing.status === 'PICKED_UP') return;
     if (action === 'release') {
       const hist = createHistoryEntry(
         'RESOLVE_CONFLICT',
@@ -415,8 +415,11 @@ export const App: React.FC = () => {
     );
     updateWorkspace((prev) => {
       let mergedLaptops: LaptopAsset[];
+      let updatedCommitments = prev.commitments || [];
       if (replace) {
         mergedLaptops = newLaptops;
+        const newAssetIds = new Set(newLaptops.map((l) => l.id));
+        updatedCommitments = updatedCommitments.filter((c) => newAssetIds.has(c.assetId));
       } else {
         const existingIds = new Set(prev.laptops.map((l) => l.id.toLowerCase()));
         const uniqueIncoming = newLaptops.filter((l) => !existingIds.has(l.id.toLowerCase()));
@@ -425,6 +428,7 @@ export const App: React.FC = () => {
       return {
         ...prev,
         laptops: mergedLaptops,
+        commitments: updatedCommitments,
         history: [...(prev.history || []), hist],
         updatedAt: new Date().toISOString(),
       };
@@ -459,9 +463,17 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteRequest = (id: string) => {
+    const isPickedUp = (workspace.commitments || []).some(
+      (c) => c.requestId === id && c.status === 'PICKED_UP'
+    );
+    if (isPickedUp) {
+      setStorageErrorMessage(`Cannot delete request "${id}": request has a completed physical pickup.`);
+      return;
+    }
     updateWorkspace((prev) => ({
       ...prev,
       requests: prev.requests.filter((r) => r.id !== id),
+      commitments: (prev.commitments || []).filter((c) => c.requestId !== id),
       updatedAt: new Date().toISOString(),
     }));
   };
@@ -493,9 +505,17 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteLaptop = (id: string) => {
+    const isPickedUp = (workspace.commitments || []).some(
+      (c) => c.assetId === id && c.status === 'PICKED_UP'
+    );
+    if (isPickedUp) {
+      setStorageErrorMessage(`Cannot delete asset "${id}": laptop has a completed physical pickup.`);
+      return;
+    }
     updateWorkspace((prev) => ({
       ...prev,
       laptops: prev.laptops.filter((l) => l.id !== id),
+      commitments: (prev.commitments || []).filter((c) => c.assetId !== id),
       updatedAt: new Date().toISOString(),
     }));
   };
@@ -649,7 +669,11 @@ export const App: React.FC = () => {
       <ConfirmModal
         isOpen={isScenarioConfirmOpen}
         title="Switch Workspace Scenario?"
-        message={`You have unsaved edits in your current workspace. Switching to "${PRESET_SCENARIOS.find((s) => s.id === pendingScenarioId)?.name || 'the selected scenario'}" will replace your current requests and inventory. Unsaved edits will be discarded.`}
+        message={`You have unsaved edits in your current workspace${
+          workspace.commitments && workspace.commitments.length > 0
+            ? ` including ${workspace.commitments.length} recorded commitment(s) and completed pickup(s)`
+            : ''
+        }. Switching to "${PRESET_SCENARIOS.find((s) => s.id === pendingScenarioId)?.name || 'the selected scenario'}" will replace your current requests and inventory. Unsaved edits and commitments will be discarded.`}
         confirmLabel="Switch scenario"
         onConfirm={handleConfirmScenarioSwitch}
         onCancel={() => {
@@ -664,7 +688,11 @@ export const App: React.FC = () => {
         title="Restore Workspace from Backup?"
         message={
           pendingRestoreData
-            ? `This backup contains ${pendingRestoreData.requests.length} request(s) and ${pendingRestoreData.laptops.length} laptop(s). Restoring it will replace your active batch (${workspace.requests.length} requests, ${workspace.laptops.length} laptops). This cannot be undone.`
+            ? `This backup contains ${pendingRestoreData.requests.length} request(s) and ${pendingRestoreData.laptops.length} laptop(s). Restoring it will replace your active batch (${workspace.requests.length} requests, ${workspace.laptops.length} laptops)${
+                workspace.commitments && workspace.commitments.length > 0
+                  ? `, including ${workspace.commitments.filter((c) => c.status === 'CONFIRMED').length} confirmed commitment(s) and ${workspace.commitments.filter((c) => c.status === 'PICKED_UP').length} completed pickup(s)`
+                  : ''
+              }. This cannot be undone.`
             : 'Restoring this backup will replace your current workspace.'
         }
         confirmLabel="Restore backup"
@@ -678,6 +706,9 @@ export const App: React.FC = () => {
         onClose={() => setIsCsvIntakeOpen(false)}
         onImportRequests={handleImportRequests}
         onImportInventory={handleImportInventory}
+        confirmedCount={batchAllocation.confirmedCount}
+        pickedUpCount={batchAllocation.pickedUpCount}
+        needsReviewCount={batchAllocation.needsReviewCount}
       />
 
       {/* Pickup Plan Handoff Export Modal */}

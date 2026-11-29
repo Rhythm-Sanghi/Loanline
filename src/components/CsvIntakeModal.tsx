@@ -12,6 +12,9 @@ interface CsvIntakeModalProps {
   onClose: () => void;
   onImportRequests: (requests: LoanRequest[], replace: boolean) => void;
   onImportInventory: (laptops: LaptopAsset[], replace: boolean) => void;
+  confirmedCount?: number;
+  pickedUpCount?: number;
+  needsReviewCount?: number;
 }
 
 export const CsvIntakeModal: React.FC<CsvIntakeModalProps> = ({
@@ -19,6 +22,9 @@ export const CsvIntakeModal: React.FC<CsvIntakeModalProps> = ({
   onClose,
   onImportRequests,
   onImportInventory,
+  confirmedCount = 0,
+  pickedUpCount = 0,
+  needsReviewCount = 0,
 }) => {
   const [targetType, setTargetType] = useState<'requests' | 'inventory'>('requests');
   const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
@@ -203,6 +209,28 @@ export const CsvIntakeModal: React.FC<CsvIntakeModalProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Consequence warning when replacing batch with recorded commitments or pickups */}
+        {importMode === 'replace' && (confirmedCount > 0 || pickedUpCount > 0 || needsReviewCount > 0) && (
+          <div
+            style={{
+              background: '#FFFBEB',
+              border: '1px solid #D97706',
+              padding: '10px 14px',
+              borderRadius: '4px',
+              marginBottom: '16px',
+            }}
+          >
+            <strong style={{ fontSize: '0.8125rem', color: '#92400E' }}>
+              ⚠️ Consequence Warning: Replacing Active Batch
+            </strong>
+            <div style={{ fontSize: '0.75rem', color: '#78350F', marginTop: '4px', lineHeight: 1.4 }}>
+              Your workspace currently has {confirmedCount} confirmed commitment(s), {pickedUpCount} completed pickup(s), and {needsReviewCount} review item(s).
+              Replacing the {targetType === 'requests' ? 'requests' : 'inventory'} batch will discard existing commitments and pickup records.
+              To preserve existing assignments, select <strong>"Append to batch"</strong> instead.
+            </div>
+          </div>
+        )}
 
         {/* File upload input */}
         <div style={{ marginBottom: '16px' }}>

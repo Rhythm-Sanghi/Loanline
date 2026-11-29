@@ -109,25 +109,25 @@ export function validateAndConfirmPairing(
   commitment?: Commitment;
   historyEntry?: HistoryEntry;
 } {
-  // Check if request is already committed
+  // Check if request is already committed or picked up
   const reqCommitted = existingCommitments.find(
-    (c) => c.requestId === requestId && c.status !== 'PICKED_UP'
+    (c) => c.requestId === requestId
   );
   if (reqCommitted) {
     return {
       success: false,
-      error: `Request ${requestId} already has an active commitment (${reqCommitted.assetId}).`,
+      error: `Request ${requestId} already has an active commitment or completed pickup (${reqCommitted.assetId}).`,
     };
   }
 
-  // Check if asset is already committed
+  // Check if asset is already committed or picked up
   const assetCommitted = existingCommitments.find(
-    (c) => c.assetId === assetId && c.status !== 'PICKED_UP'
+    (c) => c.assetId === assetId
   );
   if (assetCommitted) {
     return {
       success: false,
-      error: `Asset ${assetId} is already committed to request ${assetCommitted.requestId}.`,
+      error: `Asset ${assetId} is already committed or picked up (Request ${assetCommitted.requestId}).`,
     };
   }
 
