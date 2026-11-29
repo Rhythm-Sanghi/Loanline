@@ -6,13 +6,20 @@ import {
   RepairPreview,
   WorkspaceData,
 } from './types/domain';
-import { INITIAL_WORKSPACE, SAMPLE_REQUESTS, SAMPLE_LAPTOPS } from './domain/sampleData';
+import {
+  INITIAL_WORKSPACE,
+  PRESET_SCENARIOS,
+} from './domain/sampleData';
 import { computeBothAllocations } from './domain/allocator';
-import { simulateRepairPreview } from './domain/inspector';
+import {
+  simulateRepairPreview,
+  evaluateAllRepairCandidates,
+} from './domain/inspector';
 import {
   loadWorkspace,
   saveWorkspace,
-  clearSavedWorkspace,
+  exportWorkspaceJSON,
+  parseAndValidateBackupJSON,
   StorageLoadStatus,
 } from './storage/storage';
 
@@ -37,7 +44,12 @@ export const App: React.FC = () => {
   const [storageStatus, setStorageStatus] = useState<StorageLoadStatus>('DEFAULT');
   const [storageErrorMessage, setStorageErrorMessage] = useState<string | undefined>();
 
-  // Selected request for inspector (defaults to Q-02 so the judge immediately sees the reveal)
+  // Active scenario selection
+  const [currentScenarioId, setCurrentScenarioId] = useState<string>('the-reveal');
+  const [pendingScenarioId, setPendingScenarioId] = useState<string | null>(null);
+  const [isScenarioConfirmOpen, setIsScenarioConfirmOpen] = useState(false);
+
+  // Selected request for inspector (defaults to Q-02 on initial sample)
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>('Q-02');
 
   // Highlighted inventory asset
@@ -55,6 +67,17 @@ export const App: React.FC = () => {
     setWorkspace(loaded.data);
     setStorageStatus(loaded.status);
     setStorageErrorMessage(loaded.errorMessage);
+
+    // Detect if loaded workspace matches which-repair-first or empty
+    const matchedPreset = PRESET_SCENARIOS.find(
+      (p) =>
+        JSON.stringify(p.workspace.requests) === JSON.stringify(loaded.data.requests) &&
+        JSON.stringify(p.workspace.laptops) === JSON.stringify(loaded.data.laptops)
+    );
+    if (matchedPreset) {
+      setCurrentScenarioId(matchedPreset.id);
+      setSelectedRequestId(matchedPreset.defaultRequestId);
+    }
   }, []);
 
   // Compute allocations dynamically based on current requests and laptops
@@ -62,13 +85,22 @@ export const App: React.FC = () => {
     return computeBothAllocations(workspace.requests, workspace.laptops);
   }, [workspace.requests, workspace.laptops]);
 
-  // Check if workspace matches initial sample
+  // Compute multi-repair candidate evaluations
+  const repairCandidates = useMemo(() => {
+    return evaluateAllRepairCandidates(workspace.requests, workspace.laptops, recommended);
+  }, [workspace.requests, workspace.laptops, recommended]);
+
+  // Check if workspace matches active sample preset
   const isModifiedFromSample = useMemo(() => {
-    if (workspace.requests.length !== SAMPLE_REQUESTS.length) return true;
-    if (workspace.laptops.length !== SAMPLE_LAPTOPS.length) return true;
-    return JSON.stringify(workspace.requests) !== JSON.stringify(SAMPLE_REQUESTS) ||
-      JSON.stringify(workspace.laptops) !== JSON.stringify(SAMPLE_LAPTOPS);
-  }, [workspace]);
+    const activePreset = PRESET_SCENARIOS.find((s) => s.id === currentScenarioId);
+    if (!activePreset) return true;
+    if (workspace.requests.length !== activePreset.workspace.requests.length) return true;
+    if (workspace.laptops.length !== activePreset.workspace.laptops.length) return true;
+    return (
+      JSON.stringify(workspace.requests) !== JSON.stringify(activePreset.workspace.requests) ||
+      JSON.stringify(workspace.laptops) !== JSON.stringify(activePreset.workspace.laptops)
+    );
+  }, [workspace, currentScenarioId]);
 
   // Keep selected request valid if requests change
   useEffect(() => {
@@ -101,7 +133,7 @@ export const App: React.FC = () => {
     return workspace.laptops.filter((l) => l.status === 'Repair');
   }, [workspace.laptops]);
 
-  // Trigger repair preview
+  // Trigger repair preview and auto-focus newly served beneficiary in inspector
   const handleTriggerPreview = (assetId: string) => {
     const preview = simulateRepairPreview(
       assetId,
@@ -110,6 +142,9 @@ export const App: React.FC = () => {
       recommended
     );
     setActivePreview(preview);
+    if (preview && preview.newlyServedRequestIds.length > 0) {
+      setSelectedRequestId(preview.newlyServedRequestIds[0]);
+    }
   };
 
   const handleClosePreview = () => {
@@ -121,15 +156,81 @@ export const App: React.FC = () => {
     window.print();
   };
 
-  // Reset workspace to golden sample
-  const handleConfirmReset = () => {
-    clearSavedWorkspace();
-    setWorkspace(INITIAL_WORKSPACE);
-    setSelectedRequestId('Q-02');
+  // Scenario switching
+  const applyScenario = (scenarioId: string) => {
+    const preset = PRESET_SCENARIOS.find((s) => s.id === scenarioId);
+    if (!preset) return;
+    setWorkspace(preset.workspace);
+    saveWorkspace(preset.workspace);
+    setCurrentScenarioId(scenarioId);
+    setSelectedRequestId(preset.defaultRequestId);
     setActivePreview(null);
+    setStorageErrorMessage(undefined);
+  };
+
+  const handleSelectScenario = (targetId: string) => {
+    if (targetId === currentScenarioId) return;
+    if (isModifiedFromSample) {
+      setPendingScenarioId(targetId);
+      setIsScenarioConfirmOpen(true);
+    } else {
+      applyScenario(targetId);
+    }
+  };
+
+  const handleConfirmScenarioSwitch = () => {
+    if (pendingScenarioId) {
+      applyScenario(pendingScenarioId);
+      setPendingScenarioId(null);
+    }
+    setIsScenarioConfirmOpen(false);
+  };
+
+  // Reset workspace to current scenario's defaults
+  const handleConfirmReset = () => {
+    applyScenario(currentScenarioId === 'custom' ? 'the-reveal' : currentScenarioId);
     setIsResetModalOpen(false);
     setStorageStatus('DEFAULT');
     setStorageErrorMessage(undefined);
+  };
+
+  // Backup export
+  const handleExportBackup = () => {
+    const jsonStr = exportWorkspaceJSON(workspace);
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const dateStr = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `loanline-backup-${dateStr}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  // Backup import
+  const handleImportBackup = async (file: File) => {
+    try {
+      const text = await file.text();
+      const res = parseAndValidateBackupJSON(text);
+      if (!res.success || !res.data) {
+        setStorageErrorMessage(
+          `Import failed: ${res.error || 'Invalid backup structure'}. Current workspace unchanged.`
+        );
+        return;
+      }
+      setWorkspace(res.data);
+      saveWorkspace(res.data);
+      setCurrentScenarioId('custom');
+      setSelectedRequestId(res.data.requests[0]?.id || null);
+      setActivePreview(null);
+      setStorageErrorMessage(undefined);
+    } catch (err: any) {
+      setStorageErrorMessage(
+        `Import failed: ${err?.message || 'File read error'}. Current workspace unchanged.`
+      );
+    }
   };
 
   // Request actions
@@ -237,6 +338,10 @@ export const App: React.FC = () => {
         onPrint={handlePrint}
         onOpenResetConfirm={() => setIsResetModalOpen(true)}
         selectedPolicy={selectedPolicy}
+        currentScenarioId={currentScenarioId}
+        onSelectScenario={handleSelectScenario}
+        onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
       />
 
       {/* Main Workspace Layout */}
@@ -252,6 +357,10 @@ export const App: React.FC = () => {
               onSelectPolicy={setSelectedPolicy}
               selectedRequestId={selectedRequestId}
               onSelectRequest={setSelectedRequestId}
+              repairCandidates={repairCandidates}
+              activePreviewAssetId={activePreview?.targetAssetId || null}
+              onSelectRepairCandidate={handleTriggerPreview}
+              onClosePreview={handleClosePreview}
             />
 
             <Inspector
@@ -260,6 +369,8 @@ export const App: React.FC = () => {
               currentResult={selectedPolicy === 'recommended' ? recommended : baseline}
               baselineResult={baseline}
               onNavigateToInventory={handleNavigateToInventory}
+              activePreview={activePreview}
+              onClosePreview={handleClosePreview}
             />
           </>
         )}
@@ -283,6 +394,8 @@ export const App: React.FC = () => {
               currentResult={selectedPolicy === 'recommended' ? recommended : baseline}
               baselineResult={baseline}
               onNavigateToInventory={handleNavigateToInventory}
+              activePreview={activePreview}
+              onClosePreview={handleClosePreview}
             />
           </>
         )}
@@ -302,11 +415,24 @@ export const App: React.FC = () => {
       {/* Reset Confirmation Modal */}
       <ConfirmModal
         isOpen={isResetModalOpen}
-        title="Reset to Sample Workspace?"
-        message="This will replace all currently entered requests and inventory with the original 4-request, 4-laptop sample fixture. Unsaved edits will be discarded."
+        title="Reset Current Workspace?"
+        message={`This will reset the current workspace (${PRESET_SCENARIOS.find((s) => s.id === currentScenarioId)?.name || 'Default sample'}) back to its default fixture. Any unsaved edits will be discarded.`}
         confirmLabel="Reset workspace"
         onConfirm={handleConfirmReset}
         onCancel={() => setIsResetModalOpen(false)}
+      />
+
+      {/* Scenario Switch Confirmation Modal */}
+      <ConfirmModal
+        isOpen={isScenarioConfirmOpen}
+        title="Switch Workspace Scenario?"
+        message={`You have unsaved edits in your current workspace. Switching to "${PRESET_SCENARIOS.find((s) => s.id === pendingScenarioId)?.name || 'the selected scenario'}" will replace your current requests and inventory. Unsaved edits will be discarded.`}
+        confirmLabel="Switch scenario"
+        onConfirm={handleConfirmScenarioSwitch}
+        onCancel={() => {
+          setIsScenarioConfirmOpen(false);
+          setPendingScenarioId(null);
+        }}
       />
     </div>
   );

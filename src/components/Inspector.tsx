@@ -3,6 +3,7 @@ import {
   LoanRequest,
   LaptopAsset,
   AllocationResult,
+  RepairPreview,
 } from '../types/domain';
 import { explainRequest, isSampleRevealApplicable } from '../domain/inspector';
 
@@ -12,6 +13,8 @@ interface InspectorProps {
   currentResult: AllocationResult;
   baselineResult: AllocationResult;
   onNavigateToInventory?: (assetId: string) => void;
+  activePreview?: RepairPreview | null;
+  onClosePreview?: () => void;
 }
 
 export const Inspector: React.FC<InspectorProps> = ({
@@ -20,6 +23,8 @@ export const Inspector: React.FC<InspectorProps> = ({
   currentResult,
   baselineResult,
   onNavigateToInventory,
+  activePreview,
+  onClosePreview,
 }) => {
   if (!selectedRequest) {
     return (
@@ -105,6 +110,70 @@ export const Inspector: React.FC<InspectorProps> = ({
             }}
           >
             <strong>The Reveal:</strong> The oldest request (Q-01) can use either laptop. The next request (Q-02) needs at least {selectedRequest.minRamGb} GB. Taking laptops in arrival order gives LT-01 ({lt01.ramGb} GB) to Q-01 and leaves Q-02 waiting. Loanline reassigns Q-01 to LT-02 ({lt02.ramGb} GB) and gives LT-01 to Q-02: <strong>one more compatible proposal on the same fictional stock</strong>.
+          </div>
+        )}
+
+        {/* Active Simulation Preview Callout */}
+        {activePreview && (
+          <div
+            className="preview-callout"
+            style={{
+              backgroundColor: 'var(--status-repair-bg)',
+              border: '1px solid var(--status-repair-border)',
+              borderRadius: '4px',
+              padding: '8px 10px',
+              fontSize: '0.8125rem',
+              color: 'var(--status-repair-text)',
+              lineHeight: 1.4,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+              <strong>Simulating {activePreview.targetAssetId} (Repair → Ready):</strong>
+              {onClosePreview && (
+                <button
+                  type="button"
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--status-repair-text)',
+                    cursor: 'pointer',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    textDecoration: 'underline',
+                  }}
+                  onClick={onClosePreview}
+                >
+                  ✕ Exit preview
+                </button>
+              )}
+            </div>
+            {activePreview.newlyServedRequestIds.includes(selectedRequest.id) && (
+              <div>
+                Under this option, <strong>{selectedRequest.id} is newly matched</strong> to simulated asset{' '}
+                <span className="mono-val" style={{ fontWeight: 700 }}>
+                  {activePreview.changedPairings.find((p) => p.requestId === selectedRequest.id)?.toAssetId || activePreview.targetAssetId}
+                </span>!
+              </div>
+            )}
+            {!activePreview.newlyServedRequestIds.includes(selectedRequest.id) &&
+              activePreview.remainingWaitingRequestIds.includes(selectedRequest.id) && (
+                <div>
+                  This request <strong>remains waiting</strong> under this repair option because recorded constraints (desk, RAM, or battery) still prevent matching.
+                </div>
+              )}
+            {activePreview.changedPairings.some((p) => p.requestId === selectedRequest.id && p.fromAssetId !== null) && (
+              <div>
+                Reassigned from{' '}
+                <span className="mono-val">
+                  {activePreview.changedPairings.find((p) => p.requestId === selectedRequest.id)?.fromAssetId}
+                </span>{' '}
+                to{' '}
+                <span className="mono-val">
+                  {activePreview.changedPairings.find((p) => p.requestId === selectedRequest.id)?.toAssetId}
+                </span>{' '}
+                under this scenario.
+              </div>
+            )}
           </div>
         )}
 

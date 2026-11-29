@@ -30,21 +30,21 @@ test.describe('Loanline E2E Verification & Judge Route', () => {
 
     // 4. Verify Allocation Table assignments
     // Q-01: Assigned to LT-02 (Reassigned)
-    const q1Row = page.locator('tr', { hasText: 'Q-01' });
+    const q1Row = page.locator('.table-requests tr', { hasText: 'Q-01' });
     await expect(q1Row).toContainText('LT-02');
     await expect(q1Row).toContainText('Reassigned (LT-01)');
 
     // Q-02: Assigned to LT-01 (Newly served)
-    const q2Row = page.locator('tr', { hasText: 'Q-02' });
+    const q2Row = page.locator('.table-requests tr', { hasText: 'Q-02' });
     await expect(q2Row).toContainText('LT-01');
     await expect(q2Row).toContainText('Newly served');
 
     // Q-03: Assigned to LT-03
-    const q3Row = page.locator('tr', { hasText: 'Q-03' });
+    const q3Row = page.locator('.table-requests tr', { hasText: 'Q-03' });
     await expect(q3Row).toContainText('LT-03');
 
     // Q-04: Waiting
-    const q4Row = page.locator('tr', { hasText: 'Q-04' });
+    const q4Row = page.locator('.table-requests tr', { hasText: 'Q-04' });
     await expect(q4Row).toContainText('Waiting');
 
     // 5. Verify Inspector for default selection (Q-02) - immediately visible on first screen
@@ -53,7 +53,7 @@ test.describe('Loanline E2E Verification & Judge Route', () => {
     await expect(inspector).toContainText('Assigned under recommended policy');
     await expect(inspector).toContainText('The Reveal: The oldest request (Q-01) can use either laptop');
     await expect(inspector).toContainText('one more compatible proposal on the same fictional stock');
-    await expect(page.locator('.panel-subtitle')).toContainText('Selected: Q-02');
+    await expect(page.locator('.panel', { hasText: 'Batch Requests' }).locator('.panel-subtitle')).toContainText('Selected: Q-02');
 
     // Capture screenshot: recommendation with Q-02 selected
     const q02ScreenshotPath = path.resolve(process.cwd(), 'docs/screenshots/q02-selected.png');
@@ -88,10 +88,10 @@ test.describe('Loanline E2E Verification & Judge Route', () => {
     await expect(printHeader).toBeVisible();
     await expect(printHeader).toContainText('3 of 4 requests served');
     await expect(printHeader).toContainText('Exploratory repair simulations are excluded');
-    await expect(page.locator('.data-table tbody tr', { hasText: 'Q-01' })).toContainText('LT-02');
-    await expect(page.locator('.data-table tbody tr', { hasText: 'Q-02' })).toContainText('LT-01');
-    await expect(page.locator('.data-table tbody tr', { hasText: 'Q-03' })).toContainText('LT-03');
-    await expect(page.locator('.data-table tbody tr', { hasText: 'Q-04' })).toContainText('Waiting');
+    await expect(page.locator('.table-requests tbody tr', { hasText: 'Q-01' })).toContainText('LT-02');
+    await expect(page.locator('.table-requests tbody tr', { hasText: 'Q-02' })).toContainText('LT-01');
+    await expect(page.locator('.table-requests tbody tr', { hasText: 'Q-03' })).toContainText('LT-03');
+    await expect(page.locator('.table-requests tbody tr', { hasText: 'Q-04' })).toContainText('Waiting');
     await page.emulateMedia({ media: 'screen' });
     await expect(previewBanner).toBeVisible();
 
@@ -209,6 +209,108 @@ test.describe('Loanline E2E Verification & Judge Route', () => {
 
     // Verify that The Reveal callout (which claims Q-02 needs 16 GB) is NOT displayed
     await expect(page.locator('.reveal-callout')).not.toBeVisible();
+  });
+
+  test('verifies "Which repair first?" scenario, competing repairs C and E, D with no gain, and print media isolation', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Desktop only');
+
+    await page.goto('/');
+
+    // 1. Switch scenario to "Which repair first? (Competing Repairs)"
+    const scenarioSelect = page.locator('#scenario-select');
+    await expect(scenarioSelect).toBeVisible();
+    await scenarioSelect.selectOption('which-repair-first');
+
+    // 2. Verify workspace badge updates
+    await expect(page.locator('.brand-badge')).toContainText('Sample 2: Which repair first?');
+
+    // 3. Verify Policy Metrics: Baseline 1 of 4, Recommended 2 of 4 (+1 more on same stock)
+    const baselineCard = page.locator('.policy-card', { hasText: 'Queue order · first compatible laptop' });
+    const recommendedCard = page.locator('.policy-card', { hasText: 'Serve most requests' });
+    await expect(baselineCard).toContainText('1 of 4');
+    await expect(recommendedCard).toContainText('2 of 4');
+    await expect(recommendedCard).toContainText('+1 more on same stock');
+
+    // 4. Verify Allocation Table assignments for 2-of-4 plan
+    // Q1 -> B (16 GB South), Q2 -> A (8 GB North), Q3 and Q4 waiting
+    const reqTable = page.locator('.table-requests');
+    await expect(reqTable.locator('tr', { hasText: 'Q1' })).toContainText('B');
+    await expect(reqTable.locator('tr', { hasText: 'Q2' })).toContainText('A');
+    await expect(reqTable.locator('tr', { hasText: 'Q3' })).toContainText('Waiting');
+    await expect(reqTable.locator('tr', { hasText: 'Q4' })).toContainText('Waiting');
+
+    // 5. Verify Repair Comparison Table
+    const repairTable = page.locator('.table-repair-candidates');
+    await expect(repairTable).toBeVisible();
+    await expect(repairTable.locator('tbody tr')).toHaveCount(3);
+
+    // Row C: Rank 1 (Tie), +1 proposal, Newly matched: Q3
+    const rowC = repairTable.locator('tbody tr').filter({ has: page.locator('.mono-val', { hasText: /^C$/ }) });
+    await expect(rowC).toContainText('Rank 1 (Tie)');
+    await expect(rowC).toContainText('2 → 3');
+    await expect(rowC).toContainText('+1 proposal');
+    await expect(rowC).toContainText('Q3');
+
+    // Row E: Rank 1 (Tie), +1 proposal, Newly matched: Q4
+    const rowE = repairTable.locator('tbody tr').filter({ has: page.locator('.mono-val', { hasText: /^E$/ }) });
+    await expect(rowE).toContainText('Rank 1 (Tie)');
+    await expect(rowE).toContainText('2 → 3');
+    await expect(rowE).toContainText('+1 proposal');
+    await expect(rowE).toContainText('Q4');
+
+    // Row D: Rank 3, +0 (No gain), creates no extra proposal
+    const rowD = repairTable.locator('tbody tr').filter({ has: page.locator('.mono-val', { hasText: /^D$/ }) });
+    await expect(rowD).toContainText('Rank 3');
+    await expect(rowD).toContainText('2 → 2');
+    await expect(rowD).toContainText('+0 (No gain)');
+    await expect(rowD).toContainText('creates no extra proposal');
+
+    // 6. Simulate Candidate C
+    await rowC.getByRole('button', { name: 'Simulate' }).click();
+    const previewBanner = page.locator('.banner-preview');
+    await expect(previewBanner).toBeVisible();
+    await expect(previewBanner).toContainText('Simulating C');
+    await expect(previewBanner).toContainText('2 proposed → 3 proposed');
+    await expect(previewBanner).toContainText('Newly served: Q3');
+
+    // Verify Inspector reflects Q3 newly served by C
+    const inspector = page.locator('.inspector-panel');
+    await expect(inspector).toContainText('Q3');
+    await expect(inspector).toContainText('newly matched to simulated asset C');
+
+    // Emulate print: preview banner hidden, print proposal shows active adopted 2-of-4 plan
+    await page.emulateMedia({ media: 'print' });
+    await expect(previewBanner).not.toBeVisible();
+    const printHeader = page.locator('.print-header');
+    await expect(printHeader).toBeVisible();
+    await expect(printHeader).toContainText('2 of 4 requests served');
+    await page.emulateMedia({ media: 'screen' });
+
+    // Exit preview C
+    await page.getByRole('button', { name: /Close.*preview/i }).click();
+    await expect(previewBanner).not.toBeVisible();
+
+    // 7. Simulate Candidate E
+    await rowE.getByRole('button', { name: 'Simulate' }).click();
+    await expect(previewBanner).toBeVisible();
+    await expect(previewBanner).toContainText('Simulating E');
+    await expect(previewBanner).toContainText('2 proposed → 3 proposed');
+    await expect(previewBanner).toContainText('Newly served: Q4');
+    await expect(inspector).toContainText('Q4');
+    await expect(inspector).toContainText('newly matched to simulated asset E');
+
+    // Close preview E
+    await page.getByRole('button', { name: /Close.*preview/i }).click();
+    await expect(previewBanner).not.toBeVisible();
+
+    // 8. Test Empty Workspace option
+    await scenarioSelect.selectOption('empty');
+    await expect(page.locator('.brand-badge')).toContainText('Empty workspace');
+    await expect(page.locator('.panel', { hasText: 'Batch Requests' })).toContainText('No requests recorded in the current batch');
+
+    // 9. Reset back to Sample 1
+    await scenarioSelect.selectOption('the-reveal');
+    await expect(page.locator('.brand-badge')).toHaveText(/Sample workspace/i);
   });
 
   test('verifies mobile responsive layout and inspector readability at 390px', async ({ page }, testInfo) => {

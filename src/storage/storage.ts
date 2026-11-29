@@ -165,3 +165,69 @@ export function clearSavedWorkspace(): boolean {
   }
   return false;
 }
+
+export interface BackupFileStructure {
+  version: number;
+  requests: LoanRequest[];
+  laptops: LaptopAsset[];
+  exportedAt: string;
+}
+
+/**
+ * Serializes workspace into a downloadable JSON backup string.
+ * Previews, UI states, and sensitive data are strictly excluded.
+ */
+export function exportWorkspaceJSON(workspace: WorkspaceData): string {
+  const backup: BackupFileStructure = {
+    version: CURRENT_SCHEMA_VERSION,
+    requests: workspace.requests,
+    laptops: workspace.laptops,
+    exportedAt: new Date().toISOString(),
+  };
+  return JSON.stringify(backup, null, 2);
+}
+
+/**
+ * Parses and validates an imported JSON backup file.
+ * Returns { success: true, data } if valid, or { success: false, error } on any failure.
+ * Ensures malformed or corrupt imports fail gracefully without mutating current state.
+ */
+export function parseAndValidateBackupJSON(jsonString: string): {
+  success: boolean;
+  data?: WorkspaceData;
+  error?: string;
+} {
+  try {
+    const parsed = JSON.parse(jsonString);
+    if (!parsed || typeof parsed !== 'object') {
+      return { success: false, error: 'Backup file does not contain a valid JSON object.' };
+    }
+
+    if (typeof parsed.version !== 'number') {
+      return { success: false, error: 'Backup file is missing required "version" field.' };
+    }
+
+    if (parsed.version !== CURRENT_SCHEMA_VERSION) {
+      return {
+        success: false,
+        error: `Unsupported backup version ${parsed.version}. Loanline requires version ${CURRENT_SCHEMA_VERSION}.`,
+      };
+    }
+
+    const validation = validateWorkspaceData(parsed);
+    if (!validation.isValid) {
+      return { success: false, error: validation.error || 'Backup data failed schema validation.' };
+    }
+
+    const data: WorkspaceData = {
+      version: CURRENT_SCHEMA_VERSION,
+      requests: parsed.requests,
+      laptops: parsed.laptops,
+      updatedAt: parsed.exportedAt || new Date().toISOString(),
+    };
+
+    return { success: true, data };
+  } catch (err: any) {
+    return { success: false, error: `Invalid JSON syntax: ${err?.message || 'Parse error'}.` };
+  }
+}

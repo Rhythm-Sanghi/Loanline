@@ -4,8 +4,10 @@ import {
   LaptopAsset,
   AllocationResult,
   PolicyId,
+  RepairSimulationRow,
 } from '../types/domain';
 import { PolicyComparison } from './PolicyComparison';
+import { RepairComparisonTable } from './RepairComparisonTable';
 
 interface PlanViewProps {
   requests: LoanRequest[];
@@ -16,6 +18,10 @@ interface PlanViewProps {
   onSelectPolicy: (policy: PolicyId) => void;
   selectedRequestId: string | null;
   onSelectRequest: (requestId: string) => void;
+  repairCandidates: RepairSimulationRow[];
+  activePreviewAssetId: string | null;
+  onSelectRepairCandidate: (assetId: string) => void;
+  onClosePreview: () => void;
 }
 
 export const PlanView: React.FC<PlanViewProps> = ({
@@ -27,6 +33,10 @@ export const PlanView: React.FC<PlanViewProps> = ({
   onSelectPolicy,
   selectedRequestId,
   onSelectRequest,
+  repairCandidates,
+  activePreviewAssetId,
+  onSelectRepairCandidate,
+  onClosePreview,
 }) => {
   const activeResult =
     selectedPolicy === 'recommended' ? recommendedResult : baselineResult;
@@ -99,7 +109,7 @@ export const PlanView: React.FC<PlanViewProps> = ({
         </div>
 
         <div className="table-container">
-          <table className="data-table" role="grid" aria-label="Lending desk batch allocation">
+          <table className="data-table table-requests" role="grid" aria-label="Lending desk batch allocation">
             <thead>
               <tr>
                 <th scope="col">Status</th>
@@ -191,6 +201,15 @@ export const PlanView: React.FC<PlanViewProps> = ({
           </table>
         </div>
       </section>
+
+      {/* Repair Options Comparison Panel */}
+      <RepairComparisonTable
+        candidates={repairCandidates}
+        activePreviewAssetId={activePreviewAssetId}
+        onSelectCandidate={onSelectRepairCandidate}
+        onClosePreview={onClosePreview}
+        selectedPolicy={selectedPolicy}
+      />
     </div>
   );
 };

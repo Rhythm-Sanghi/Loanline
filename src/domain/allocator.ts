@@ -83,6 +83,79 @@ export function computeBaselineAllocation(
   };
 }
 
+/**
+ * "Least-capable compatible first" policy:
+ * Greedy heuristic in queue order that:
+ * 1. Prefers lower RAM (ramGb ascending)
+ * 2. Preserves verified battery capability when the request doesn't need it (unverified before verified)
+ * 3. Breaks ties by stable asset ID (ASCII order)
+ */
+export function computeLeastCapableAllocation(
+  requests: LoanRequest[],
+  laptops: LaptopAsset[]
+): AllocationResult {
+  const sortedReqs = sortRequests(requests);
+  const sortedLaptops = sortLaptops(laptops);
+
+  const assignments: Record<string, string> = {};
+  const reverseAssignments: Record<string, string> = {};
+  const assignedLaptopIds = new Set<string>();
+
+  for (const req of sortedReqs) {
+    const compatibleLaptops = sortedLaptops.filter(
+      (laptop) => !assignedLaptopIds.has(laptop.id) && checkCompatibility(req, laptop).isCompatible
+    );
+
+    if (compatibleLaptops.length > 0) {
+      compatibleLaptops.sort((a, b) => {
+        // 1. Lower RAM
+        if (a.ramGb !== b.ramGb) {
+          return a.ramGb - b.ramGb;
+        }
+
+        // 2. Preserve verified battery capability when request doesn't need it
+        if (!req.batteryRequired) {
+          const aBatteryScore = a.batteryVerified === 'yes' ? 1 : 0;
+          const bBatteryScore = b.batteryVerified === 'yes' ? 1 : 0;
+          if (aBatteryScore !== bBatteryScore) {
+            return aBatteryScore - bBatteryScore;
+          }
+        }
+
+        // 3. Stable asset ID tie-breaker
+        return a.id.localeCompare(b.id);
+      });
+
+      const chosen = compatibleLaptops[0];
+      assignments[req.id] = chosen.id;
+      reverseAssignments[chosen.id] = req.id;
+      assignedLaptopIds.add(chosen.id);
+    }
+  }
+
+  const outcomes: AssignmentOutcome[] = sortedReqs.map((req) => {
+    const assetId = assignments[req.id] || null;
+    return {
+      requestId: req.id,
+      assetId,
+      isMatched: assetId !== null,
+      isChangedFromBaseline: false,
+    };
+  });
+
+  return {
+    policyId: 'least-capable',
+    policyName: 'Least-capable compatible first',
+    policyDescription:
+      'Greedy heuristic: requests in queue order choose lower RAM and conserve verified batteries, without reallocating earlier pairs.',
+    assignments,
+    reverseAssignments,
+    outcomes,
+    servedCount: Object.keys(assignments).length,
+    totalRequests: sortedReqs.length,
+  };
+}
+
 interface PathStep {
   requestId: string;
   assetId: string;
@@ -226,4 +299,21 @@ export function computeBothAllocations(
   const baseline = computeBaselineAllocation(requests, laptops);
   const recommended = computeRecommendedAllocation(requests, laptops, baseline);
   return { baseline, recommended };
+}
+
+/**
+ * Computes all three policies together: baseline, least-capable, and recommended.
+ */
+export function computeAllAllocations(
+  requests: LoanRequest[],
+  laptops: LaptopAsset[]
+): {
+  baseline: AllocationResult;
+  leastCapable: AllocationResult;
+  recommended: AllocationResult;
+} {
+  const baseline = computeBaselineAllocation(requests, laptops);
+  const leastCapable = computeLeastCapableAllocation(requests, laptops);
+  const recommended = computeRecommendedAllocation(requests, laptops, baseline);
+  return { baseline, leastCapable, recommended };
 }

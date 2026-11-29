@@ -2,10 +2,16 @@ import { describe, it, expect } from 'vitest';
 import {
   explainRequest,
   simulateRepairPreview,
+  evaluateAllRepairCandidates,
   isSampleRevealApplicable,
 } from '../domain/inspector';
 import { computeBothAllocations } from '../domain/allocator';
-import { SAMPLE_REQUESTS, SAMPLE_LAPTOPS } from '../domain/sampleData';
+import {
+  SAMPLE_REQUESTS,
+  SAMPLE_LAPTOPS,
+  WHICH_REPAIR_FIRST_REQUESTS,
+  WHICH_REPAIR_FIRST_LAPTOPS,
+} from '../domain/sampleData';
 import { LaptopAsset, LoanRequest, AllocationResult } from '../types/domain';
 
 describe('Inspector and Repair Preview', () => {
@@ -240,6 +246,133 @@ describe('Inspector and Repair Preview', () => {
       const explanation = explainRequest(q2, repairedLaptops, newRec, newBase);
 
       expect(isSampleRevealApplicable(q2, repairedLaptops, explanation, newBase, newRec)).toBe(false);
+    });
+  });
+
+  describe('evaluateAllRepairCandidates & Scenario 2 Regressions', () => {
+    const { recommended: rec2 } = computeBothAllocations(
+      WHICH_REPAIR_FIRST_REQUESTS,
+      WHICH_REPAIR_FIRST_LAPTOPS
+    );
+
+    it('correctly ranks and evaluates competing repairs C, D, and E in "Which repair first?"', () => {
+      const candidates = evaluateAllRepairCandidates(
+        WHICH_REPAIR_FIRST_REQUESTS,
+        WHICH_REPAIR_FIRST_LAPTOPS,
+        rec2
+      );
+
+      expect(candidates).toHaveLength(3);
+
+      // Verify sorting: C and E tied at +1, D at +0
+      // Stable ID ordering: C before E
+      const candidateC = candidates[0];
+      const candidateE = candidates[1];
+      const candidateD = candidates[2];
+
+      // Candidate C: South, 8GB, verified battery
+      expect(candidateC.targetAssetId).toBe('C');
+      expect(candidateC.pickupDesk).toBe('South');
+      expect(candidateC.ramGb).toBe(8);
+      expect(candidateC.batteryVerified).toBe('yes');
+      expect(candidateC.currentServedCount).toBe(2);
+      expect(candidateC.simulatedServedCount).toBe(3);
+      expect(candidateC.gain).toBe(1);
+      expect(candidateC.isTie).toBe(true);
+      expect(candidateC.rank).toBe(1);
+      expect(candidateC.newlyMatchedRequestIds).toEqual(['Q3']);
+      expect(candidateC.stillWaitingRequestIds).toEqual(['Q4']);
+
+      // Candidate E: South, 32GB, unverified battery
+      expect(candidateE.targetAssetId).toBe('E');
+      expect(candidateE.pickupDesk).toBe('South');
+      expect(candidateE.ramGb).toBe(32);
+      expect(candidateE.batteryVerified).toBe('no');
+      expect(candidateE.currentServedCount).toBe(2);
+      expect(candidateE.simulatedServedCount).toBe(3);
+      expect(candidateE.gain).toBe(1);
+      expect(candidateE.isTie).toBe(true);
+      expect(candidateE.rank).toBe(1);
+      expect(candidateE.newlyMatchedRequestIds).toEqual(['Q4']);
+      expect(candidateE.stillWaitingRequestIds).toEqual(['Q3']);
+
+      // Candidate D: South, 8GB, unverified battery
+      expect(candidateD.targetAssetId).toBe('D');
+      expect(candidateD.pickupDesk).toBe('South');
+      expect(candidateD.ramGb).toBe(8);
+      expect(candidateD.batteryVerified).toBe('no');
+      expect(candidateD.currentServedCount).toBe(2);
+      expect(candidateD.simulatedServedCount).toBe(2);
+      expect(candidateD.gain).toBe(0);
+      expect(candidateD.isTie).toBe(false);
+      expect(candidateD.rank).toBe(3);
+      expect(candidateD.newlyMatchedRequestIds).toEqual([]);
+      expect(candidateD.isCompatibleWithoutGain).toBe(true);
+      expect(candidateD.remainingConstraintNote).toContain('creates no extra proposal');
+    });
+
+    it('returns empty array when no laptops are in Repair status', () => {
+      const allReadyLaptops: LaptopAsset[] = WHICH_REPAIR_FIRST_LAPTOPS.map((l) => ({
+        ...l,
+        status: 'Ready' as const,
+      }));
+      const { recommended: readyRec } = computeBothAllocations(
+        WHICH_REPAIR_FIRST_REQUESTS,
+        allReadyLaptops
+      );
+      const candidates = evaluateAllRepairCandidates(
+        WHICH_REPAIR_FIRST_REQUESTS,
+        allReadyLaptops,
+        readyRec
+      );
+      expect(candidates).toEqual([]);
+    });
+
+    it('correctly notes unverified charger blocker when repair asset has chargerVerified: no', () => {
+      const laptopsWithUnverifiedCharger: LaptopAsset[] = WHICH_REPAIR_FIRST_LAPTOPS.map((l) =>
+        l.id === 'C' ? { ...l, chargerVerified: 'no' as const } : { ...l }
+      );
+      const candidates = evaluateAllRepairCandidates(
+        WHICH_REPAIR_FIRST_REQUESTS,
+        laptopsWithUnverifiedCharger,
+        rec2
+      );
+
+      const candidateC = candidates.find((c) => c.targetAssetId === 'C')!;
+      expect(candidateC.chargerVerified).toBe('no');
+      expect(candidateC.remainingConstraintNote).toContain('Charger is unverified');
+    });
+
+    it('proves that repeated previews execute without mutating state or leaking variables', () => {
+      const originalRequestsSnapshot = JSON.stringify(WHICH_REPAIR_FIRST_REQUESTS);
+      const originalLaptopsSnapshot = JSON.stringify(WHICH_REPAIR_FIRST_LAPTOPS);
+
+      for (let i = 0; i < 50; i++) {
+        const previewC = simulateRepairPreview('C', WHICH_REPAIR_FIRST_REQUESTS, WHICH_REPAIR_FIRST_LAPTOPS, rec2);
+        expect(previewC?.afterServedCount).toBe(3);
+        const previewD = simulateRepairPreview('D', WHICH_REPAIR_FIRST_REQUESTS, WHICH_REPAIR_FIRST_LAPTOPS, rec2);
+        expect(previewD?.afterServedCount).toBe(2);
+        const previewE = simulateRepairPreview('E', WHICH_REPAIR_FIRST_REQUESTS, WHICH_REPAIR_FIRST_LAPTOPS, rec2);
+        expect(previewE?.afterServedCount).toBe(3);
+      }
+
+      // Assert zero mutation of source fixtures
+      expect(JSON.stringify(WHICH_REPAIR_FIRST_REQUESTS)).toBe(originalRequestsSnapshot);
+      expect(JSON.stringify(WHICH_REPAIR_FIRST_LAPTOPS)).toBe(originalLaptopsSnapshot);
+    });
+
+    it('verifies that returning from a preview leaves the recommended plan completely unchanged at 2 of 4', () => {
+      const previewC = simulateRepairPreview('C', WHICH_REPAIR_FIRST_REQUESTS, WHICH_REPAIR_FIRST_LAPTOPS, rec2);
+      expect(previewC?.afterServedCount).toBe(3);
+
+      // Recomputing on the original inventory confirms plan is still 2 of 4
+      const { recommended: unmutatedRec } = computeBothAllocations(
+        WHICH_REPAIR_FIRST_REQUESTS,
+        WHICH_REPAIR_FIRST_LAPTOPS
+      );
+      expect(unmutatedRec.servedCount).toBe(2);
+      expect(unmutatedRec.assignments['Q1']).toBe('B');
+      expect(unmutatedRec.assignments['Q2']).toBe('A');
     });
   });
 });

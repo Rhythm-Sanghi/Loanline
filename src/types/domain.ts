@@ -37,7 +37,7 @@ export interface CompatibilityCheck {
   reasons: IncompatibilityReason[];
 }
 
-export type PolicyId = 'baseline' | 'recommended';
+export type PolicyId = 'baseline' | 'least-capable' | 'recommended';
 
 export interface AssignmentOutcome {
   requestId: string;
@@ -91,6 +91,28 @@ export interface RepairPreview {
     toAssetId: string | null;
   }>;
   remainingBlockers: string[];
+}
+
+export interface RepairSimulationRow {
+  targetAssetId: string;
+  pickupDesk: string;
+  ramGb: RamGb;
+  batteryVerified: YesNo;
+  chargerVerified: YesNo;
+  currentServedCount: number;
+  simulatedServedCount: number;
+  gain: number;
+  isTie: boolean;
+  rank: number;
+  newlyMatchedRequestIds: string[];
+  changedPairings: Array<{
+    requestId: string;
+    fromAssetId: string | null;
+    toAssetId: string | null;
+  }>;
+  stillWaitingRequestIds: string[];
+  remainingConstraintNote: string;
+  isCompatibleWithoutGain: boolean;
 }
 
 export interface WorkspaceData {

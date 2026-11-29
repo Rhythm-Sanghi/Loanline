@@ -5,6 +5,7 @@ import {
   RequestExplanation,
   CandidateEvaluation,
   RepairPreview,
+  RepairSimulationRow,
 } from '../types/domain';
 import { checkCompatibility } from './compatibility';
 import { computeRecommendedAllocation } from './allocator';
@@ -187,6 +188,111 @@ export function simulateRepairPreview(
     changedPairings,
     remainingBlockers,
   };
+}
+
+/**
+ * Evaluates each Repair asset independently against the current recommended plan.
+ * In each simulation, changes only that asset's status to Ready.
+ * Returns sorted candidates by additional compatible proposals descending, with stable ID tie-breaking.
+ */
+export function evaluateAllRepairCandidates(
+  requests: LoanRequest[],
+  laptops: LaptopAsset[],
+  currentResult: AllocationResult
+): RepairSimulationRow[] {
+  const repairLaptops = laptops.filter((l) => l.status === 'Repair');
+  if (repairLaptops.length === 0) return [];
+
+  const evaluations: Array<{
+    asset: LaptopAsset;
+    preview: RepairPreview;
+    isCompatibleWithAnyRequest: boolean;
+    compatibleRequestIds: string[];
+  }> = [];
+
+  for (const laptop of repairLaptops) {
+    const preview = simulateRepairPreview(laptop.id, requests, laptops, currentResult);
+    if (!preview) continue;
+
+    // Check if laptop would be compatible with any request if Ready
+    const hypotheticalReadyLaptop: LaptopAsset = { ...laptop, status: 'Ready' };
+    const compatibleReqs = requests.filter(
+      (r) => checkCompatibility(r, hypotheticalReadyLaptop).isCompatible
+    );
+
+    evaluations.push({
+      asset: laptop,
+      preview,
+      isCompatibleWithAnyRequest: compatibleReqs.length > 0,
+      compatibleRequestIds: compatibleReqs.map((r) => r.id),
+    });
+  }
+
+  // Sort primarily by gain descending; break ties by targetAssetId ascending
+  evaluations.sort((a, b) => {
+    const gainA = a.preview.afterServedCount - a.preview.beforeServedCount;
+    const gainB = b.preview.afterServedCount - b.preview.beforeServedCount;
+    if (gainA !== gainB) {
+      return gainB - gainA;
+    }
+    return a.asset.id.localeCompare(b.asset.id);
+  });
+
+  // Track counts per gain for tie detection
+  const gainCounts = new Map<number, number>();
+  for (const ev of evaluations) {
+    const gain = ev.preview.afterServedCount - ev.preview.beforeServedCount;
+    gainCounts.set(gain, (gainCounts.get(gain) || 0) + 1);
+  }
+
+  let currentRank = 1;
+  let previousGain: number | null = null;
+
+  return evaluations.map((ev, index) => {
+    const gain = ev.preview.afterServedCount - ev.preview.beforeServedCount;
+    if (previousGain !== null && gain !== previousGain) {
+      currentRank = index + 1;
+    }
+    previousGain = gain;
+
+    const isTie = (gainCounts.get(gain) || 0) > 1;
+    const isCompatibleWithoutGain = gain === 0 && ev.isCompatibleWithAnyRequest;
+
+    let remainingConstraintNote = '';
+    if (ev.asset.chargerVerified !== 'yes') {
+      remainingConstraintNote = 'Charger is unverified ("no"). Physical charger verification still required.';
+    } else if (gain === 0) {
+      if (ev.isCompatibleWithAnyRequest) {
+        remainingConstraintNote = `Compatible with ${ev.compatibleRequestIds.join(', ')}, but creates no extra proposal across the batch.`;
+      } else {
+        remainingConstraintNote = 'Not compatible with any waiting request (desk, RAM, or battery mismatch).';
+      }
+    } else {
+      if (ev.preview.remainingWaitingRequestIds.length > 0) {
+        remainingConstraintNote = `${ev.preview.remainingWaitingRequestIds.join(', ')} still waiting under this option.`;
+      } else {
+        remainingConstraintNote = 'All currently queued requests served.';
+      }
+    }
+
+    return {
+      targetAssetId: ev.asset.id,
+      pickupDesk: ev.asset.pickupDesk,
+      ramGb: ev.asset.ramGb,
+      batteryVerified: ev.asset.batteryVerified,
+      chargerVerified: ev.asset.chargerVerified,
+      currentServedCount: ev.preview.beforeServedCount,
+      simulatedServedCount: ev.preview.afterServedCount,
+      gain,
+      isTie,
+      rank: currentRank,
+      newlyMatchedRequestIds: ev.preview.newlyServedRequestIds,
+      changedPairings: ev.preview.changedPairings,
+      stillWaitingRequestIds: ev.preview.remainingWaitingRequestIds,
+      remainingConstraintNote,
+      isCompatibleWithoutGain,
+    };
+  });
 }
 
 /**

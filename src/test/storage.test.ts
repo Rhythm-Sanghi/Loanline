@@ -6,8 +6,14 @@ import {
   STORAGE_KEY,
   validateLoanRequest,
   validateLaptopAsset,
+  exportWorkspaceJSON,
+  parseAndValidateBackupJSON,
 } from '../storage/storage';
-import { INITIAL_WORKSPACE, SAMPLE_REQUESTS } from '../domain/sampleData';
+import {
+  INITIAL_WORKSPACE,
+  SAMPLE_REQUESTS,
+  SCENARIO_WHICH_REPAIR_FIRST,
+} from '../domain/sampleData';
 import { WorkspaceData } from '../types/domain';
 
 describe('Storage and Serialization', () => {
@@ -90,5 +96,91 @@ describe('Storage and Serialization', () => {
     expect(validateLaptopAsset(INITIAL_WORKSPACE.laptops[0])).toBe(true);
     expect(validateLaptopAsset({ ...INITIAL_WORKSPACE.laptops[0], status: 'Broken' })).toBe(false);
     expect(validateLaptopAsset({ ...INITIAL_WORKSPACE.laptops[0], chargerVerified: 'maybe' })).toBe(false);
+  });
+
+  describe('Backup and Restore (JSON Validation)', () => {
+    it('serializes and parses valid workspace JSON round-trip', () => {
+      const exportedStr = exportWorkspaceJSON(SCENARIO_WHICH_REPAIR_FIRST);
+      expect(typeof exportedStr).toBe('string');
+
+      const parsed = parseAndValidateBackupJSON(exportedStr);
+      expect(parsed.success).toBe(true);
+      expect(parsed.data).toBeDefined();
+      expect(parsed.data?.requests).toHaveLength(SCENARIO_WHICH_REPAIR_FIRST.requests.length);
+      expect(parsed.data?.laptops).toHaveLength(SCENARIO_WHICH_REPAIR_FIRST.laptops.length);
+      expect(parsed.data?.version).toBe(1);
+    });
+
+    it('guarantees previews and ephemeral UI properties are excluded from backup JSON', () => {
+      const exportedStr = exportWorkspaceJSON(INITIAL_WORKSPACE);
+      const parsedObj = JSON.parse(exportedStr);
+
+      expect(parsedObj.activePreview).toBeUndefined();
+      expect(parsedObj.selectedPolicy).toBeUndefined();
+      expect(parsedObj.selectedRequestId).toBeUndefined();
+      expect(parsedObj.highlightedAssetId).toBeUndefined();
+    });
+
+    it('rejects malformed syntax with descriptive error and does not throw', () => {
+      const malformedJson = '{ "version": 1, "requests": [malformed';
+      const result = parseAndValidateBackupJSON(malformedJson);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('Invalid JSON');
+      expect(result.data).toBeUndefined();
+    });
+
+    it('rejects unsupported schema version', () => {
+      const invalidVersionJson = JSON.stringify({
+        version: 999,
+        requests: [],
+        laptops: [],
+      });
+      const result = parseAndValidateBackupJSON(invalidVersionJson);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('Unsupported backup version 999');
+    });
+
+    it('rejects invalid request entities (e.g. invalid RAM)', () => {
+      const badReqJson = JSON.stringify({
+        version: 1,
+        requests: [
+          {
+            id: 'Q1',
+            queueTimestamp: '2026-11-20T09:00:00Z',
+            allowedDesks: ['North'],
+            minRamGb: 128, // invalid RAM
+            batteryRequired: false,
+          },
+        ],
+        laptops: [],
+      });
+      const result = parseAndValidateBackupJSON(badReqJson);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('malformed or invalid');
+    });
+
+    it('rejects invalid laptop entities (e.g. empty pickup desk)', () => {
+      const badLaptopJson = JSON.stringify({
+        version: 1,
+        requests: [],
+        laptops: [
+          {
+            id: 'L1',
+            pickupDesk: '', // empty desk
+            ramGb: 8,
+            chargerVerified: 'yes',
+            batteryVerified: 'yes',
+            status: 'Ready',
+          },
+        ],
+      });
+      const result = parseAndValidateBackupJSON(badLaptopJson);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('malformed or invalid');
+    });
   });
 });

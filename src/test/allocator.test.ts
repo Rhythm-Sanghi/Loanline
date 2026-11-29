@@ -1,11 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import {
   computeBaselineAllocation,
+  computeLeastCapableAllocation,
   computeRecommendedAllocation,
   computeBothAllocations,
+  computeAllAllocations,
   sortRequests,
 } from '../domain/allocator';
-import { SAMPLE_REQUESTS, SAMPLE_LAPTOPS } from '../domain/sampleData';
+import {
+  SAMPLE_REQUESTS,
+  SAMPLE_LAPTOPS,
+  WHICH_REPAIR_FIRST_REQUESTS,
+  WHICH_REPAIR_FIRST_LAPTOPS,
+} from '../domain/sampleData';
 import { LoanRequest, LaptopAsset } from '../types/domain';
 import { checkCompatibility } from '../domain/compatibility';
 
@@ -296,5 +303,91 @@ describe('Allocator - Golden Sample and Core Invariants', () => {
     expect(baseline.servedCount).toBe(2);
     expect(recommended.servedCount).toBe(2);
     expect(baseline.assignments).toEqual(recommended.assignments);
+  });
+
+  describe('Which repair first? - Benchmark Scenarios', () => {
+    it('proves that both greedy policies propose 1 of 4, while Loanline proposes 2 of 4', () => {
+      const { baseline, leastCapable, recommended } = computeAllAllocations(
+        WHICH_REPAIR_FIRST_REQUESTS,
+        WHICH_REPAIR_FIRST_LAPTOPS
+      );
+
+      // Baseline greedy (queue order, first fit):
+      // Q1 greedily takes A (8GB North).
+      // Q2 needs North (A is gone, B is South -> waiting).
+      // Q3 needs verified battery (B has unverified battery -> waiting).
+      // Q4 needs 32GB (B has 16GB -> waiting).
+      expect(baseline.servedCount).toBe(1);
+      expect(baseline.assignments['Q1']).toBe('A');
+      expect(baseline.assignments['Q2']).toBeUndefined();
+      expect(baseline.assignments['Q3']).toBeUndefined();
+      expect(baseline.assignments['Q4']).toBeUndefined();
+
+      // Least-capable compatible first greedy:
+      // Q1 evaluates A (8GB) vs B (16GB). Both compatible; prefers lower RAM (8GB A).
+      // Q1 takes A.
+      // Q2, Q3, Q4 are left waiting identically.
+      expect(leastCapable.servedCount).toBe(1);
+      expect(leastCapable.assignments['Q1']).toBe('A');
+      expect(leastCapable.assignments['Q2']).toBeUndefined();
+      expect(leastCapable.assignments['Q3']).toBeUndefined();
+      expect(leastCapable.assignments['Q4']).toBeUndefined();
+
+      // Loanline Recommended (augmenting path max matching with queue priority):
+      // Reallocates Q1 to B (16GB South), preserving A (8GB North) for North-only Q2!
+      // Serves 2 of 4 on the exact same stock!
+      expect(recommended.servedCount).toBe(2);
+      expect(recommended.assignments['Q1']).toBe('B');
+      expect(recommended.assignments['Q2']).toBe('A');
+      expect(recommended.assignments['Q3']).toBeUndefined();
+      expect(recommended.assignments['Q4']).toBeUndefined();
+    });
+
+    it('verifies least-capable heuristic preserves verified batteries for requests requiring them', () => {
+      const testReqs: LoanRequest[] = [
+        {
+          id: 'R1',
+          queueTimestamp: '2026-11-20T09:00:00Z',
+          allowedDesks: ['North'],
+          minRamGb: 8,
+          batteryRequired: false, // does NOT require battery
+        },
+        {
+          id: 'R2',
+          queueTimestamp: '2026-11-20T09:10:00Z',
+          allowedDesks: ['North'],
+          minRamGb: 8,
+          batteryRequired: true, // DOES require battery
+        },
+      ];
+
+      const testLaptops: LaptopAsset[] = [
+        {
+          id: 'LAP-VERIFIED',
+          pickupDesk: 'North',
+          ramGb: 8,
+          chargerVerified: 'yes',
+          batteryVerified: 'yes',
+          status: 'Ready',
+        },
+        {
+          id: 'LAP-UNVERIFIED',
+          pickupDesk: 'North',
+          ramGb: 8,
+          chargerVerified: 'yes',
+          batteryVerified: 'no',
+          status: 'Ready',
+        },
+      ];
+
+      // Under baseline (first fit by ID), LAP-UNVERIFIED vs LAP-VERIFIED:
+      // LAP-UNVERIFIED comes after LAP-VERIFIED in ASCII order, so baseline would give LAP-VERIFIED to R1!
+      // Under least-capable heuristic, R1 does not need battery, so it prefers LAP-UNVERIFIED,
+      // saving LAP-VERIFIED for R2!
+      const leastCapable = computeLeastCapableAllocation(testReqs, testLaptops);
+      expect(leastCapable.servedCount).toBe(2);
+      expect(leastCapable.assignments['R1']).toBe('LAP-UNVERIFIED');
+      expect(leastCapable.assignments['R2']).toBe('LAP-VERIFIED');
+    });
   });
 });
