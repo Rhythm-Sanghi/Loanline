@@ -65,8 +65,8 @@ export const Header: React.FC<HeaderProps> = ({
 
         <div className="header-actions">
           {/* Scenario Selector */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <label htmlFor="scenario-select" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-text-secondary)' }}>
+          <div className="scenario-selector-group">
+            <label htmlFor="scenario-select" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
               Scenario:
             </label>
             <select

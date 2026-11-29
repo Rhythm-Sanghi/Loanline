@@ -208,7 +208,7 @@ body {
 /* Policy Comparison */
 .policy-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: var(--space-16);
 }
 
@@ -612,12 +612,70 @@ body {
   margin-top: var(--space-8);
 }
 
-/* Mobile Responsiveness (390px) */
+/* Scenario selector and mobile jump */
+.scenario-selector-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  max-width: 100%;
+}
+
+#scenario-select {
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-inspector-jump {
+  display: none;
+}
+
+/* Mobile Responsiveness & Accessibility across narrow viewports (320px, 390px, 768px) */
 @media (max-width: 860px) {
+  .app-header {
+    padding: var(--space-8) var(--space-12);
+  }
+
+  .header-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-8);
+  }
+
+  .brand-section {
+    flex-wrap: wrap;
+    gap: var(--space-8);
+  }
+
+  .header-actions {
+    width: 100%;
+    justify-content: flex-start;
+    gap: var(--space-6);
+  }
+
+  .scenario-selector-group {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  #scenario-select {
+    flex: 1;
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .main-layout {
     flex-direction: column;
-    padding: var(--space-12);
+    padding: var(--space-12) var(--space-8);
     gap: var(--space-16);
+    min-width: 0;
+    width: 100%;
+  }
+
+  .content-work-area {
+    min-width: 0;
+    width: 100%;
   }
 
   .inspector-panel {
@@ -628,13 +686,62 @@ body {
     grid-template-columns: 1fr;
   }
 
-  .header-top {
-    flex-direction: column;
-    align-items: flex-start;
+  .policy-card {
+    min-width: 0;
   }
 
-  .header-actions {
-    width: 100%;
-    justify-content: flex-start;
+  /* Make Confirm and Simulate actions easily reachable at narrow widths without extensive horizontal scrolling */
+  .table-container {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .data-table th:last-child,
+  .data-table td:last-child {
+    position: sticky;
+    right: 0;
+    background-color: var(--color-surface);
+    box-shadow: -2px 0 4px rgba(0, 0, 0, 0.06);
+    z-index: 2;
+  }
+
+  .data-table th:last-child {
+    background-color: var(--color-surface-subtle);
+    z-index: 3;
+  }
+
+  .data-table tbody tr.selected td:last-child {
+    background-color: var(--color-surface-selected);
+  }
+
+  .data-table tbody tr:hover td:last-child {
+    background-color: var(--color-surface-subtle);
+  }
+
+  .mobile-inspector-jump {
+    display: inline-flex;
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .app-header {
+    padding: var(--space-6) var(--space-8);
+  }
+
+  .main-layout {
+    padding: var(--space-8) var(--space-6);
+  }
+
+  .panel-header {
+    padding: var(--space-8) var(--space-10);
+  }
+
+  .brand-title {
+    font-size: 1.125rem;
+  }
+
+  .header-actions .btn {
+    font-size: 0.75rem;
+    padding: var(--space-4) var(--space-8);
   }
 }

@@ -316,9 +316,27 @@ export interface PickupExportOptions {
 }
 
 /**
+ * Shared predicate for pickup plan export filtering.
+ * - In default handoff mode (confirmedOnly = true): strictly includes ONLY confirmed assignments
+ *   awaiting physical pickup (state === 'CONFIRMED'). Excludes completed pickups (PICKED_UP),
+ *   provisional algorithmic proposals (PROPOSED), and conflicted rows (NEEDS_REVIEW).
+ * - In full plan mode (confirmedOnly = false): includes all states (CONFIRMED, PICKED_UP, PROPOSED, NEEDS_REVIEW, WAITING).
+ */
+export function isEligibleForPickupExport(
+  outcome: CombinedAssignmentOutcome,
+  confirmedOnly: boolean
+): boolean {
+  if (confirmedOnly) {
+    return outcome.state === 'CONFIRMED';
+  }
+  return true;
+}
+
+/**
  * Generates a desk-usable pickup handoff CSV.
  * Grouped by pickup desk, includes request code, asset tag, and assignment status.
- * If confirmedOnly is true, strictly excludes provisional (PROPOSED) and conflicted (NEEDS_REVIEW) rows.
+ * If confirmedOnly is true, strictly includes only confirmed assignments awaiting pickup.
+ * Completed pickups are kept in Full Plan.
  * Simulations are strictly excluded.
  * All cell contents are protected against formula injection.
  */
@@ -330,15 +348,12 @@ export function generatePickupExportCsv(options: PickupExportOptions): string {
     `# Loanline Campus Lending Desk Pickup Plan`,
     `# Batch Label: ${sanitizeCsvCell(batchLabel)}`,
     `# Generated At: ${timestamp}`,
-    `# Export Mode: ${confirmedOnly ? 'CONFIRMED HANDOFF ONLY (Provisional & Conflicted rows excluded)' : 'FULL PLAN (Includes Confirmed, Proposed, and Waiting)'}`,
+    `# Export Mode: ${confirmedOnly ? 'CONFIRMED HANDOFF ONLY (Awaiting pickup; completed pickups and provisional/conflicted rows excluded)' : 'FULL PLAN (Includes Completed Pickups, Confirmed, Proposed, and Waiting)'}`,
     `Desk,Request Code,Asset Tag,RAM GB,Portable Battery Required,Battery Verified,Status,Notes`,
   ];
 
-  // Filter outcomes according to scope
-  let filtered = outcomes;
-  if (confirmedOnly) {
-    filtered = outcomes.filter((o) => o.state === 'CONFIRMED' || o.state === 'PICKED_UP');
-  }
+  // Filter outcomes according to scope using shared predicate
+  const filtered = outcomes.filter((o) => isEligibleForPickupExport(o, confirmedOnly));
 
   // Join with request and laptop details
   const joinedRows = filtered.map((o) => {

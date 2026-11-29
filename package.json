@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "screenshots": "node scripts/capture-screenshots.js",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [

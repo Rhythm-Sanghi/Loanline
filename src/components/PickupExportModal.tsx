@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { LoanRequest, LaptopAsset, CombinedAssignmentOutcome } from '../types/domain';
-import { generatePickupExportCsv } from '../domain/csv';
+import { generatePickupExportCsv, isEligibleForPickupExport } from '../domain/csv';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface PickupExportModalProps {
   isOpen: boolean;
@@ -20,11 +21,15 @@ export const PickupExportModal: React.FC<PickupExportModalProps> = ({
   const [confirmedOnly, setConfirmedOnly] = useState<boolean>(true);
   const [batchLabel, setBatchLabel] = useState<string>('Loanline Batch Handoff');
 
+  const { dialogRef } = useModalFocusTrap({
+    isOpen,
+    onClose,
+  });
+
   if (!isOpen) return null;
 
-  const eligibleOutcomes = confirmedOnly
-    ? outcomes.filter((o) => o.state === 'CONFIRMED' || o.state === 'PICKED_UP')
-    : outcomes;
+  // Single shared filter for both modal preview counts and CSV export generation
+  const eligibleOutcomes = outcomes.filter((o) => isEligibleForPickupExport(o, confirmedOnly));
 
   // Breakdown by desk
   const deskCounts: Record<string, number> = {};
@@ -67,10 +72,12 @@ export const PickupExportModal: React.FC<PickupExportModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
         className="modal-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="pickup-export-title"
+        tabIndex={-1}
         style={{ maxWidth: '560px' }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
@@ -111,7 +118,7 @@ export const PickupExportModal: React.FC<PickupExportModalProps> = ({
               <div>
                 <strong>Confirmed Handoff Only (Recommended for physical desk)</strong>
                 <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
-                  Includes only coordinator-confirmed commitments and completed pickups. Strictly excludes provisional proposals and conflicted ("Needs review") rows.
+                  Includes only confirmed assignments awaiting pickup. Completed pickups, provisional proposals, and conflicted rows are excluded.
                 </div>
               </div>
             </label>
@@ -126,7 +133,7 @@ export const PickupExportModal: React.FC<PickupExportModalProps> = ({
               <div>
                 <strong>Full Allocation Plan</strong>
                 <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
-                  Includes all batch records: confirmed commitments, algorithmic proposals, conflicted pairs, and unassigned waiting requests.
+                  Includes all batch records: confirmed commitments, completed pickups, algorithmic proposals, conflicted pairs, and unassigned waiting requests.
                 </div>
               </div>
             </label>
@@ -136,7 +143,7 @@ export const PickupExportModal: React.FC<PickupExportModalProps> = ({
         {/* Breakdown summary */}
         <div style={{ background: '#ECEAE2', padding: '10px 14px', borderRadius: '4px', marginBottom: '16px' }}>
           <div style={{ fontSize: '0.8125rem', fontWeight: 600, marginBottom: '6px' }}>
-            Export Summary ({eligibleOutcomes.length} rows):
+            Export Summary ({eligibleOutcomes.length} row{eligibleOutcomes.length === 1 ? '' : 's'}):
           </div>
           <div style={{ fontSize: '0.75rem', display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
             {Object.keys(deskCounts).length === 0 ? (
@@ -164,7 +171,7 @@ export const PickupExportModal: React.FC<PickupExportModalProps> = ({
             onClick={handleDownloadCsv}
             disabled={eligibleOutcomes.length === 0}
           >
-            Download CSV ({eligibleOutcomes.length} rows)
+            Download CSV ({eligibleOutcomes.length} row{eligibleOutcomes.length === 1 ? '' : 's'})
           </button>
         </div>
       </div>

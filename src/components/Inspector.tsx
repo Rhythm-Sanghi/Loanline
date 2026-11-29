@@ -39,7 +39,7 @@ export const Inspector: React.FC<InspectorProps> = ({
 }) => {
   if (!selectedRequest) {
     return (
-      <aside className="inspector-panel" aria-label="Evidence Inspector">
+      <aside id="evidence-inspector" className="inspector-panel" aria-label="Evidence Inspector">
         <div className="inspector-card">
           <div className="inspector-header">
             <span className="inspector-label">Evidence Inspector</span>
@@ -93,7 +93,7 @@ export const Inspector: React.FC<InspectorProps> = ({
   );
 
   return (
-    <aside className="inspector-panel" aria-label={`Evidence Inspector for ${selectedRequest.id}`}>
+    <aside id="evidence-inspector" className="inspector-panel" aria-label={`Evidence Inspector for ${selectedRequest.id}`}>
       <div className="inspector-card">
         {/* Header */}
         <div className="inspector-header">
