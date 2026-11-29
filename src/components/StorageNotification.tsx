@@ -14,23 +14,34 @@ export const StorageNotification: React.FC<StorageNotificationProps> = ({
   onDismiss,
   onReset,
 }) => {
-  if (status === 'OK' || status === 'DEFAULT') return null;
+  const isDegraded = status !== 'OK' && status !== 'DEFAULT';
+  if (!isDegraded && !errorMessage) return null;
 
   return (
     <div className="notification-banner banner-warning no-print" role="alert">
       <div>
-        <strong>Storage Notice ({status}):</strong>{' '}
-        {errorMessage || 'Workspace storage encountered an issue.'}{' '}
-        <span>Changes will remain active in memory.</span>
+        {isDegraded ? (
+          <>
+            <strong>Storage Notice ({status}):</strong>{' '}
+            {errorMessage || 'Workspace storage encountered an issue.'}{' '}
+            <span>Changes will remain active in memory.</span>
+          </>
+        ) : (
+          <>
+            <strong>Workspace Notice:</strong> {errorMessage}
+          </>
+        )}
       </div>
       <div style={{ display: 'flex', gap: '8px' }}>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={onReset}
-        >
-          Reset to Sample
-        </button>
+        {isDegraded && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={onReset}
+          >
+            Reset to Sample
+          </button>
+        )}
         <button
           type="button"
           className="btn btn-sm"

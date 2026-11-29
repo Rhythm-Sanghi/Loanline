@@ -104,7 +104,7 @@ npm run dev
 # 1. TypeScript static typechecking (zero errors)
 npm run typecheck
 
-# 2. Run unit tests and brute-force oracle verification (66 tests)
+# 2. Run unit tests and brute-force oracle verification (72 tests)
 npm test
 
 # 3. Production build

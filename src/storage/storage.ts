@@ -3,6 +3,8 @@ import { INITIAL_WORKSPACE } from '../domain/sampleData';
 
 export const STORAGE_KEY = 'loanline_workspace_v1';
 export const CURRENT_SCHEMA_VERSION = 1;
+export const MAX_SUPPORTED_REQUESTS = 100;
+export const MAX_SUPPORTED_LAPTOPS = 100;
 
 export type StorageLoadStatus =
   | 'OK'
@@ -54,12 +56,55 @@ export function validateWorkspaceData(obj: any): { isValid: boolean; error?: str
   if (obj.version !== CURRENT_SCHEMA_VERSION) {
     return { isValid: false, error: `Unsupported version ${obj.version}. Expected ${CURRENT_SCHEMA_VERSION}.` };
   }
-  if (!Array.isArray(obj.requests) || !obj.requests.every(validateLoanRequest)) {
+
+  // Validate requests array & limits
+  if (!Array.isArray(obj.requests)) {
+    return { isValid: false, error: 'Requests list must be an array.' };
+  }
+  if (obj.requests.length > MAX_SUPPORTED_REQUESTS) {
+    return {
+      isValid: false,
+      error: `Batch exceeds maximum supported limit of ${MAX_SUPPORTED_REQUESTS} requests (received ${obj.requests.length}).`,
+    };
+  }
+  if (!obj.requests.every(validateLoanRequest)) {
     return { isValid: false, error: 'One or more requests are malformed or invalid.' };
   }
-  if (!Array.isArray(obj.laptops) || !obj.laptops.every(validateLaptopAsset)) {
+
+  // Check duplicate request IDs (case-insensitive)
+  const seenRequestIds = new Set<string>();
+  for (const req of obj.requests) {
+    const normId = req.id.trim().toLowerCase();
+    if (seenRequestIds.has(normId)) {
+      return { isValid: false, error: `Duplicate request ID "${req.id}" found in batch.` };
+    }
+    seenRequestIds.add(normId);
+  }
+
+  // Validate laptops array & limits
+  if (!Array.isArray(obj.laptops)) {
+    return { isValid: false, error: 'Inventory laptops list must be an array.' };
+  }
+  if (obj.laptops.length > MAX_SUPPORTED_LAPTOPS) {
+    return {
+      isValid: false,
+      error: `Batch exceeds maximum supported limit of ${MAX_SUPPORTED_LAPTOPS} laptops (received ${obj.laptops.length}).`,
+    };
+  }
+  if (!obj.laptops.every(validateLaptopAsset)) {
     return { isValid: false, error: 'One or more inventory laptops are malformed or invalid.' };
   }
+
+  // Check duplicate laptop asset IDs (case-insensitive)
+  const seenLaptopIds = new Set<string>();
+  for (const laptop of obj.laptops) {
+    const normId = laptop.id.trim().toLowerCase();
+    if (seenLaptopIds.has(normId)) {
+      return { isValid: false, error: `Duplicate asset ID "${laptop.id}" found in batch.` };
+    }
+    seenLaptopIds.add(normId);
+  }
+
   return { isValid: true };
 }
 
@@ -187,16 +232,21 @@ export function exportWorkspaceJSON(workspace: WorkspaceData): string {
   return JSON.stringify(backup, null, 2);
 }
 
-/**
- * Parses and validates an imported JSON backup file.
- * Returns { success: true, data } if valid, or { success: false, error } on any failure.
- * Ensures malformed or corrupt imports fail gracefully without mutating current state.
- */
-export function parseAndValidateBackupJSON(jsonString: string): {
+export interface BackupValidationResult {
   success: boolean;
   data?: WorkspaceData;
   error?: string;
-} {
+  requestCount?: number;
+  laptopCount?: number;
+}
+
+/**
+ * Parses and validates an imported JSON backup file.
+ * Returns { success: true, data, requestCount, laptopCount } if valid,
+ * or { success: false, error } on any failure (syntax, schema, duplicates, or limits).
+ * Ensures malformed or corrupt imports fail gracefully without mutating current state.
+ */
+export function parseAndValidateBackupJSON(jsonString: string): BackupValidationResult {
   try {
     const parsed = JSON.parse(jsonString);
     if (!parsed || typeof parsed !== 'object') {
@@ -226,7 +276,12 @@ export function parseAndValidateBackupJSON(jsonString: string): {
       updatedAt: parsed.exportedAt || new Date().toISOString(),
     };
 
-    return { success: true, data };
+    return {
+      success: true,
+      data,
+      requestCount: data.requests.length,
+      laptopCount: data.laptops.length,
+    };
   } catch (err: any) {
     return { success: false, error: `Invalid JSON syntax: ${err?.message || 'Parse error'}.` };
   }

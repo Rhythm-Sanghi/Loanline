@@ -182,5 +182,137 @@ describe('Storage and Serialization', () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain('malformed or invalid');
     });
+
+    it('rejects duplicate request IDs with descriptive error', () => {
+      const dupReqJson = JSON.stringify({
+        version: 1,
+        requests: [
+          {
+            id: 'Q-01',
+            queueTimestamp: '2026-11-20T09:00:00Z',
+            allowedDesks: ['North'],
+            minRamGb: 8,
+            batteryRequired: false,
+          },
+          {
+            id: 'q-01', // duplicate (case-insensitive)
+            queueTimestamp: '2026-11-20T09:01:00Z',
+            allowedDesks: ['South'],
+            minRamGb: 16,
+            batteryRequired: true,
+          },
+        ],
+        laptops: [],
+      });
+      const result = parseAndValidateBackupJSON(dupReqJson);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('Duplicate request ID');
+      expect(result.data).toBeUndefined();
+    });
+
+    it('rejects duplicate laptop asset IDs with descriptive error', () => {
+      const dupLaptopJson = JSON.stringify({
+        version: 1,
+        requests: [],
+        laptops: [
+          {
+            id: 'LT-01',
+            pickupDesk: 'North',
+            ramGb: 8,
+            chargerVerified: 'yes',
+            batteryVerified: 'yes',
+            status: 'Ready',
+          },
+          {
+            id: 'lt-01', // duplicate (case-insensitive)
+            pickupDesk: 'South',
+            ramGb: 16,
+            chargerVerified: 'yes',
+            batteryVerified: 'no',
+            status: 'Ready',
+          },
+        ],
+      });
+      const result = parseAndValidateBackupJSON(dupLaptopJson);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('Duplicate asset ID');
+      expect(result.data).toBeUndefined();
+    });
+
+    it('rejects batches exceeding maximum supported limit of 100 requests', () => {
+      const excessiveRequests = Array.from({ length: 101 }, (_, i) => ({
+        id: `REQ-${i + 1}`,
+        queueTimestamp: '2026-11-20T09:00:00Z',
+        allowedDesks: ['North'],
+        minRamGb: 8,
+        batteryRequired: false,
+      }));
+
+      const excessiveJson = JSON.stringify({
+        version: 1,
+        requests: excessiveRequests,
+        laptops: [],
+      });
+      const result = parseAndValidateBackupJSON(excessiveJson);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('maximum supported limit of 100 requests');
+      expect(result.data).toBeUndefined();
+    });
+
+    it('rejects batches exceeding maximum supported limit of 100 laptops', () => {
+      const excessiveLaptops = Array.from({ length: 101 }, (_, i) => ({
+        id: `LAP-${i + 1}`,
+        pickupDesk: 'North',
+        ramGb: 8,
+        chargerVerified: 'yes',
+        batteryVerified: 'yes',
+        status: 'Ready',
+      }));
+
+      const excessiveJson = JSON.stringify({
+        version: 1,
+        requests: [],
+        laptops: excessiveLaptops,
+      });
+      const result = parseAndValidateBackupJSON(excessiveJson);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('maximum supported limit of 100 laptops');
+      expect(result.data).toBeUndefined();
+    });
+
+    it('returns exact requestCount and laptopCount on successful validation', () => {
+      const validStr = exportWorkspaceJSON(INITIAL_WORKSPACE);
+      const res = parseAndValidateBackupJSON(validStr);
+
+      expect(res.success).toBe(true);
+      expect(res.requestCount).toBe(INITIAL_WORKSPACE.requests.length);
+      expect(res.laptopCount).toBe(INITIAL_WORKSPACE.laptops.length);
+      expect(res.data?.requests).toHaveLength(INITIAL_WORKSPACE.requests.length);
+    });
+
+    it('guarantees that invalid backup attempts never touch or corrupt stored workspace', () => {
+      saveWorkspace(INITIAL_WORKSPACE);
+      const preStored = localStorage.getItem(STORAGE_KEY);
+
+      // Attempt parsing corrupted and duplicate JSON
+      parseAndValidateBackupJSON('{ corrupted json...');
+      parseAndValidateBackupJSON(
+        JSON.stringify({
+          version: 1,
+          requests: [
+            { id: 'Q1', queueTimestamp: '2026-11-20T09:00:00Z', allowedDesks: ['North'], minRamGb: 8, batteryRequired: false },
+            { id: 'Q1', queueTimestamp: '2026-11-20T09:00:00Z', allowedDesks: ['North'], minRamGb: 8, batteryRequired: false },
+          ],
+          laptops: [],
+        })
+      );
+
+      // Verified: storage still identical to preStored
+      expect(localStorage.getItem(STORAGE_KEY)).toBe(preStored);
+    });
   });
 });

@@ -77,8 +77,8 @@ We built **Loanline** to answer one operational question for campus lending coor
   - Strict 4/8-pixel grid, 4–6 px border radii, visible keyboard focus indicators, and tabular numerals.
   - No synthetic card grids, gradients, or animated numbers.
 - **Verification Engine**:
-  - **Vitest**: 66 unit tests verifying compatibility rules, golden fixtures, tie-breakers, stability under array shuffling, storage degradation, repair simulation independence, and a seeded exponential brute-force oracle across randomized graphs.
-  - **Playwright**: End-to-end browser automation validating the judge route, repair comparison table, tie rankings, preview isolation, print media suppression, and responsive layouts at 1440 × 900 (desktop) and 390 px (mobile).
+  - **Vitest**: 72 unit tests verifying compatibility rules, golden fixtures, tie-breakers, stability under array shuffling, storage degradation, duplicate ID and limit rejections, repair simulation independence, and a seeded exponential brute-force oracle across randomized graphs.
+  - **Playwright**: End-to-end browser automation validating the judge route, repair comparison table, tie rankings, preview isolation, print media suppression, backup validation and restore confirmation, and responsive layouts at 1440 × 900 (desktop) and 390 px (mobile).
 
 ---
 
@@ -88,7 +88,7 @@ We built **Loanline** to answer one operational question for campus lending coor
 | :--- | :--- | :--- |
 | **Impact** | Answers the urgent operational question of which single repair unlocks a waiting student before pickup. | Scenario 2: C and E each unlock a student (+1), while D yields +0, preventing wasted technician effort. |
 | **Originality** | Moves beyond single-device checkouts into pre-distribution multi-repair prioritization with independent scenario evaluations. | Distinct from inventory trackers (Auxilium, connectivIT); models pre-pickup batch planning with competing repair ties. |
-| **Technical Execution** | Zero-dependency TypeScript allocator, transversal matroid guarantees, deterministic tie-breaking, and a seeded exponential brute-force test oracle. | `src/test/oracle.test.ts` (15 randomized trials matching the oracle) and 66 passing unit tests. |
+| **Technical Execution** | Zero-dependency TypeScript allocator, transversal matroid guarantees, deterministic tie-breaking, and a seeded exponential brute-force test oracle. | `src/test/oracle.test.ts` (15 randomized trials matching the oracle) and 72 passing unit tests. |
 | **Usability** | Single-screen central work area with 340 px evidence inspector, repair candidate comparison table, and inline error handling. | 1440 × 900 desktop and 390 px mobile view tested in Playwright without layout breakage or overflow. |
 | **Clarity of Presentation** | Structured reason codes translate graph theory into plain English explanations; clean `@media print` proposal ready for desk volunteers. | Print preview hides non-final simulations and prints only the active adopted plan. |
 
@@ -105,8 +105,8 @@ We built **Loanline** to answer one operational question for campus lending coor
 ## Accomplishments
 
 - Delivered a complete, judge-ready planning tool answering *"Which repair first?"* with multi-candidate simulation.
-- Engineered a 100% client-side tool with zero server tracking, zero external APIs, local browser storage, and robust JSON backup/restore.
-- Passed 66 unit tests and Playwright browser tests across desktop and mobile viewports with zero console errors.
+- Engineered a 100% client-side tool with zero server tracking, zero external APIs, local browser storage, and robust JSON backup/restore with duplicate ID and capacity limit protection.
+- Passed 72 unit tests and Playwright browser tests across desktop and mobile viewports with zero console errors.
 - Documented full operational procedures in an Operator Guide, a 90-second video walkthrough script, and a 5-minute uncoached pilot script.
 
 ---

@@ -313,6 +313,109 @@ test.describe('Loanline E2E Verification & Judge Route', () => {
     await expect(page.locator('.brand-badge')).toHaveText(/Sample workspace/i);
   });
 
+  test('validates backup JSON before restore, shows confirmation with counts, and preserves batch across reload on cancel or invalid file', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Desktop only');
+
+    await page.goto('/');
+
+    // 1. Initial state: Sample 1 (4 requests)
+    const reqTable = page.locator('.table-requests');
+    await expect(reqTable.locator('tbody tr')).toHaveCount(4);
+
+    // 2. Test invalid backup (duplicate request IDs):
+    const duplicateIdsPayload = {
+      version: 1,
+      requests: [
+        { id: 'Q-01', queueTimestamp: '2026-11-20T09:00:00Z', allowedDesks: ['North'], minRamGb: 8, batteryRequired: false },
+        { id: 'Q-01', queueTimestamp: '2026-11-20T09:01:00Z', allowedDesks: ['South'], minRamGb: 8, batteryRequired: false },
+      ],
+      laptops: [],
+    };
+
+    const fileInput = page.locator('input[type="file"]');
+    await fileInput.setInputFiles({
+      name: 'dup-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(duplicateIdsPayload)),
+    });
+
+    // Confirmation modal must NOT appear
+    await expect(page.locator('.modal-dialog')).not.toBeVisible();
+
+    // Error banner should notify user that import was rejected
+    const noticeBanner = page.locator('.notification-banner');
+    await expect(noticeBanner).toBeVisible();
+    await expect(noticeBanner).toContainText('Import rejected: Duplicate request ID "Q-01"');
+    await expect(noticeBanner).toContainText('Current workspace preserved.');
+
+    // Batch remains intact
+    await expect(reqTable.locator('tbody tr')).toHaveCount(4);
+
+    // Reload page: verify current batch is preserved intact in storage
+    await page.reload();
+    await expect(reqTable.locator('tbody tr')).toHaveCount(4);
+    await expect(page.locator('.brand-badge')).toHaveText(/Sample workspace/i);
+
+    // 3. Test valid backup with cancellation:
+    const validCustomPayload = {
+      version: 1,
+      requests: [
+        { id: 'CUSTOM-Q1', queueTimestamp: '2026-11-20T09:00:00Z', allowedDesks: ['North'], minRamGb: 8, batteryRequired: false },
+      ],
+      laptops: [
+        { id: 'CUSTOM-L1', pickupDesk: 'North', ramGb: 8, chargerVerified: 'yes', batteryVerified: 'yes', status: 'Ready' },
+      ],
+      exportedAt: new Date().toISOString(),
+    };
+
+    await fileInput.setInputFiles({
+      name: 'valid-custom-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(validCustomPayload)),
+    });
+
+    // Confirmation modal MUST appear with request and asset counts
+    const modal = page.locator('.modal-dialog');
+    await expect(modal).toBeVisible();
+    await expect(modal).toContainText('Restore Workspace from Backup?');
+    await expect(modal).toContainText('This backup contains 1 request(s) and 1 laptop(s).');
+    await expect(modal).toContainText('Restoring it will replace your active batch (4 requests, 4 laptops).');
+
+    // Click Cancel
+    await modal.getByRole('button', { name: 'Cancel' }).click();
+    await expect(modal).not.toBeVisible();
+
+    // Current batch remains intact
+    await expect(reqTable.locator('tbody tr')).toHaveCount(4);
+
+    // Reload page: verify batch was NOT replaced
+    await page.reload();
+    await expect(reqTable.locator('tbody tr')).toHaveCount(4);
+    await expect(page.locator('.brand-badge')).toHaveText(/Sample workspace/i);
+
+    // 4. Test valid backup with confirmation:
+    await fileInput.setInputFiles({
+      name: 'valid-custom-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(validCustomPayload)),
+    });
+
+    await expect(modal).toBeVisible();
+    // Click "Restore backup"
+    await modal.getByRole('button', { name: 'Restore backup' }).click();
+    await expect(modal).not.toBeVisible();
+
+    // Active batch is now replaced!
+    await expect(reqTable.locator('tbody tr')).toHaveCount(1);
+    await expect(reqTable.locator('tr', { hasText: 'CUSTOM-Q1' })).toBeVisible();
+    await expect(reqTable.locator('tr', { hasText: 'CUSTOM-Q1' })).toContainText('CUSTOM-L1');
+
+    // Reload page: verify restored batch survives reload
+    await page.reload();
+    await expect(reqTable.locator('tbody tr')).toHaveCount(1);
+    await expect(reqTable.locator('tr', { hasText: 'CUSTOM-Q1' })).toBeVisible();
+  });
+
   test('verifies mobile responsive layout and inspector readability at 390px', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile-chrome', 'Mobile only');
 

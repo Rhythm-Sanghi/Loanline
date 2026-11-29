@@ -49,6 +49,10 @@ export const App: React.FC = () => {
   const [pendingScenarioId, setPendingScenarioId] = useState<string | null>(null);
   const [isScenarioConfirmOpen, setIsScenarioConfirmOpen] = useState(false);
 
+  // Backup restore confirmation state
+  const [pendingRestoreData, setPendingRestoreData] = useState<WorkspaceData | null>(null);
+  const [isRestoreConfirmOpen, setIsRestoreConfirmOpen] = useState(false);
+
   // Selected request for inspector (defaults to Q-02 on initial sample)
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>('Q-02');
 
@@ -209,28 +213,50 @@ export const App: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  // Backup import
+  // Backup import: validates file before prompting with request and asset counts
   const handleImportBackup = async (file: File) => {
     try {
       const text = await file.text();
       const res = parseAndValidateBackupJSON(text);
       if (!res.success || !res.data) {
         setStorageErrorMessage(
-          `Import failed: ${res.error || 'Invalid backup structure'}. Current workspace unchanged.`
+          `Import rejected: ${res.error || 'Invalid backup structure'}. Current workspace preserved.`
         );
+        setPendingRestoreData(null);
+        setIsRestoreConfirmOpen(false);
         return;
       }
-      setWorkspace(res.data);
-      saveWorkspace(res.data);
-      setCurrentScenarioId('custom');
-      setSelectedRequestId(res.data.requests[0]?.id || null);
-      setActivePreview(null);
+      // Valid file: stage validated data and prompt coordinator for explicit confirmation
+      setPendingRestoreData(res.data);
+      setIsRestoreConfirmOpen(true);
       setStorageErrorMessage(undefined);
     } catch (err: any) {
       setStorageErrorMessage(
-        `Import failed: ${err?.message || 'File read error'}. Current workspace unchanged.`
+        `Import rejected: ${err?.message || 'File read error'}. Current workspace preserved.`
       );
+      setPendingRestoreData(null);
+      setIsRestoreConfirmOpen(false);
     }
+  };
+
+  // Replaces the active batch only after explicit confirmation
+  const handleConfirmRestore = () => {
+    if (pendingRestoreData) {
+      setWorkspace(pendingRestoreData);
+      saveWorkspace(pendingRestoreData);
+      setCurrentScenarioId('custom');
+      setSelectedRequestId(pendingRestoreData.requests[0]?.id || null);
+      setActivePreview(null);
+      setStorageErrorMessage(undefined);
+      setPendingRestoreData(null);
+    }
+    setIsRestoreConfirmOpen(false);
+  };
+
+  // Explicit cancellation preserves the current batch intact
+  const handleCancelRestore = () => {
+    setPendingRestoreData(null);
+    setIsRestoreConfirmOpen(false);
   };
 
   // Request actions
@@ -433,6 +459,20 @@ export const App: React.FC = () => {
           setIsScenarioConfirmOpen(false);
           setPendingScenarioId(null);
         }}
+      />
+
+      {/* Backup Restore Confirmation Modal */}
+      <ConfirmModal
+        isOpen={isRestoreConfirmOpen}
+        title="Restore Workspace from Backup?"
+        message={
+          pendingRestoreData
+            ? `This backup contains ${pendingRestoreData.requests.length} request(s) and ${pendingRestoreData.laptops.length} laptop(s). Restoring it will replace your active batch (${workspace.requests.length} requests, ${workspace.laptops.length} laptops). This cannot be undone.`
+            : 'Restoring this backup will replace your current workspace.'
+        }
+        confirmLabel="Restore backup"
+        onConfirm={handleConfirmRestore}
+        onCancel={handleCancelRestore}
       />
     </div>
   );

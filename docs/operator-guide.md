@@ -71,6 +71,6 @@ When you have limited bench time before distribution begins (e.g. one hour befor
   - Clearing browser cookies/cache will reset the workspace.
 - **JSON Backup & Restore**:
   - **Export JSON**: Click **"Export JSON"** to download a portable, versioned backup file (`loanline-backup-YYYY-MM-DD.json`).
-  - **Import JSON**: Click **"Import JSON"** to restore a saved batch. The system strictly validates JSON syntax and entity schemas before applying changes. If an invalid or corrupted file is selected, the import is rejected and the current workspace remains 100% intact.
+  - **Import JSON**: Click **"Import JSON"** to restore a saved batch. The system strictly validates JSON syntax, entity schemas, duplicate IDs, and batch capacity limits before presenting an explicit confirmation dialog with the file's request and asset counts. Cancelling or uploading an invalid file preserves the active batch 100% intact across page reloads. The active batch is replaced only after explicit coordinator confirmation.
 - **Privacy Assurance**:
   - Loanline records only anonymous request IDs (`Q-01`, `Q1`) and hardware asset tags. Borrower names, student IDs, contact info, and income data are excluded from the data model.
