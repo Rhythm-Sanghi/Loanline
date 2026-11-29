@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { computeRecommendedAllocation, sortRequests, sortLaptops } from '../domain/allocator';
 import { checkCompatibility } from '../domain/compatibility';
-import { LoanRequest, LaptopAsset, RamGb, LaptopStatus } from '../types/domain';
+import { computeAllocationsAroundCommitments, validateAndConfirmPairing } from '../domain/commitments';
+import { LoanRequest, LaptopAsset, RamGb, LaptopStatus, Commitment } from '../types/domain';
 
 // Simple pseudo-random generator with a seed for deterministic testing
 function createRng(seed: number) {
@@ -165,6 +166,83 @@ describe('Seeded Brute-Force Oracle vs Recommended Allocator', () => {
         const lap = laptops.find((l) => l.id === aId)!;
         expect(checkCompatibility(req, lap).isCompatible).toBe(true);
       }
+    });
+  }
+
+  // 10 randomized trials checking that the remaining matching problem after valid commitments
+  // are reserved strictly matches the brute-force oracle on the remaining subgraph
+  for (let trial = 1; trial <= 10; trial++) {
+    it(`trial ${trial} with reserved commitments matches brute-force oracle on remaining eligible subgraph`, () => {
+      const rng = createRng(trial * 4441);
+      const numRequests = 5;
+      const numLaptops = 5;
+
+      const requests: LoanRequest[] = [];
+      for (let i = 0; i < numRequests; i++) {
+        const desk = DESK_OPTIONS[Math.floor(rng() * DESK_OPTIONS.length)];
+        const ram = RAM_OPTIONS[Math.floor(rng() * RAM_OPTIONS.length)];
+        const battReq = rng() > 0.5;
+        requests.push({
+          id: `Q-${String(i + 1).padStart(2, '0')}`,
+          queueTimestamp: `2026-11-20T09:${String(i * 10).padStart(2, '0')}:00Z`,
+          allowedDesks: rng() > 0.4 ? [desk] : ['North', 'South'],
+          minRamGb: ram,
+          batteryRequired: battReq,
+        });
+      }
+
+      const laptops: LaptopAsset[] = [];
+      for (let j = 0; j < numLaptops; j++) {
+        const desk = DESK_OPTIONS[Math.floor(rng() * DESK_OPTIONS.length)];
+        const ram = RAM_OPTIONS[Math.floor(rng() * RAM_OPTIONS.length)];
+        const status = rng() > 0.25 ? 'Ready' : (STATUS_OPTIONS[Math.floor(rng() * STATUS_OPTIONS.length)]);
+        const charger = rng() > 0.2 ? 'yes' : 'no';
+        const battery = rng() > 0.4 ? 'yes' : 'no';
+        laptops.push({
+          id: `LT-${String(j + 1).padStart(2, '0')}`,
+          pickupDesk: desk,
+          ramGb: ram,
+          chargerVerified: charger,
+          batteryVerified: battery,
+          status,
+        });
+      }
+
+      // Find an initial compatible pairing to confirm as a commitment
+      const commitments: Commitment[] = [];
+      for (const req of requests) {
+        for (const lap of laptops) {
+          if (checkCompatibility(req, lap).isCompatible) {
+            const confirmRes = validateAndConfirmPairing(req.id, lap.id, requests, laptops, commitments);
+            if (confirmRes.success && confirmRes.commitment) {
+              commitments.push(confirmRes.commitment);
+              break;
+            }
+          }
+        }
+        if (commitments.length >= 1) break; // lock 1 valid commitment
+      }
+
+      // Compute allocation around commitments using our domain engine
+      const batchResult = computeAllocationsAroundCommitments(requests, laptops, commitments, 'recommended');
+
+      // Identify remaining uncommitted requests and available laptops
+      const committedReqIds = new Set(commitments.map((c) => c.requestId));
+      const committedAssetIds = new Set(commitments.map((c) => c.assetId));
+      const remainingRequests = requests.filter((r) => !committedReqIds.has(r.id));
+      const availableLaptops = laptops.filter((l) => !committedAssetIds.has(l.id));
+
+      // Solve the exact remaining subgraph using the brute-force oracle
+      const oracle = bruteForceOptimalRequestSet(remainingRequests, availableLaptops);
+
+      // Verify uncommitted proposals match the oracle on the remaining subgraph
+      expect(batchResult.proposedCount).toBe(oracle.maxSize);
+      const proposedReqIds = new Set(
+        batchResult.combinedOutcomes
+          .filter((o) => o.state === 'PROPOSED')
+          .map((o) => o.requestId)
+      );
+      expect(proposedReqIds).toEqual(oracle.bestSubsetReqIds);
     });
   }
 });

@@ -14,6 +14,11 @@ interface HeaderProps {
   onSelectScenario: (scenarioId: string) => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
+  onOpenCsvIntake: () => void;
+  onOpenPickupExport: () => void;
+  onOpenBatchHistory: () => void;
+  historyCount: number;
+  conflictCount: number;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -28,6 +33,11 @@ export const Header: React.FC<HeaderProps> = ({
   onSelectScenario,
   onExportBackup,
   onImportBackup,
+  onOpenCsvIntake,
+  onOpenPickupExport,
+  onOpenBatchHistory,
+  historyCount,
+  conflictCount,
 }) => {
   const repairCandidate = repairLaptops.length > 0 ? repairLaptops[0] : null;
 
@@ -73,6 +83,50 @@ export const Header: React.FC<HeaderProps> = ({
               {currentScenarioId === 'custom' && <option value="custom">Custom / Modified Workspace</option>}
             </select>
           </div>
+
+          {/* Spreadsheet Intake & Pickup Handoff */}
+          <button
+            type="button"
+            className="btn"
+            onClick={onOpenCsvIntake}
+            title="Import batch from spreadsheet CSV with row validation and templates"
+          >
+            Intake CSV
+          </button>
+
+          <button
+            type="button"
+            className="btn"
+            onClick={onOpenPickupExport}
+            title="Export desk-ready pickup plan (confirmed handoff only or full plan)"
+          >
+            Pickup CSV
+          </button>
+
+          <button
+            type="button"
+            className="btn"
+            onClick={onOpenBatchHistory}
+            title="View batch audit history log of commitments, conflicts, and pickups"
+          >
+            History ({historyCount})
+            {conflictCount > 0 && (
+              <span
+                style={{
+                  background: '#C53030',
+                  color: '#fff',
+                  borderRadius: '10px',
+                  padding: '1px 6px',
+                  fontSize: '0.6875rem',
+                  marginLeft: '4px',
+                  fontWeight: 700,
+                }}
+                title={`${conflictCount} commitment(s) need review`}
+              >
+                {conflictCount} review
+              </span>
+            )}
+          </button>
 
           {/* Backup & Restore */}
           <button

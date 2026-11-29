@@ -67,9 +67,11 @@ export const SAMPLE_LAPTOPS: LaptopAsset[] = [
 ];
 
 export const INITIAL_WORKSPACE: WorkspaceData = {
-  version: 1,
+  version: 2,
   requests: SAMPLE_REQUESTS,
   laptops: SAMPLE_LAPTOPS,
+  commitments: [],
+  history: [],
   updatedAt: '2026-11-20T10:00:00Z',
 };
 
@@ -148,16 +150,20 @@ export const WHICH_REPAIR_FIRST_LAPTOPS: LaptopAsset[] = [
 ];
 
 export const SCENARIO_WHICH_REPAIR_FIRST: WorkspaceData = {
-  version: 1,
+  version: 2,
   requests: WHICH_REPAIR_FIRST_REQUESTS,
   laptops: WHICH_REPAIR_FIRST_LAPTOPS,
+  commitments: [],
+  history: [],
   updatedAt: '2026-11-20T10:00:00Z',
 };
 
 export const EMPTY_WORKSPACE: WorkspaceData = {
-  version: 1,
+  version: 2,
   requests: [],
   laptops: [],
+  commitments: [],
+  history: [],
   updatedAt: '2026-11-20T10:00:00Z',
 };
 

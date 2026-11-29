@@ -6,9 +6,11 @@ import {
   CandidateEvaluation,
   RepairPreview,
   RepairSimulationRow,
+  Commitment,
 } from '../types/domain';
 import { checkCompatibility } from './compatibility';
 import { computeRecommendedAllocation } from './allocator';
+import { computeAllocationsAroundCommitments } from './commitments';
 
 /**
  * Generates structured explanation for a given request under the selected policy.
@@ -125,12 +127,14 @@ export function explainRequest(
 /**
  * Simulates changing one Repair laptop to Ready status and recomputes the recommendation.
  * Returns null if the target laptop is not found or not in Repair status.
+ * If commitments are present, keeps those pairings locked out of remaining matching.
  */
 export function simulateRepairPreview(
   targetAssetId: string,
   requests: LoanRequest[],
   laptops: LaptopAsset[],
-  currentResult: AllocationResult
+  currentResult: AllocationResult,
+  commitments: Commitment[] = []
 ): RepairPreview | null {
   const targetIndex = laptops.findIndex((l) => l.id === targetAssetId);
   if (targetIndex === -1) return null;
@@ -145,7 +149,33 @@ export function simulateRepairPreview(
     l.id === targetAssetId ? { ...l, status: 'Ready' } : { ...l }
   );
 
-  const previewAllocation = computeRecommendedAllocation(requests, modifiedLaptops);
+  let beforeServedCount = currentResult.servedCount;
+  let afterServedCount = 0;
+  const beforeAssignments: Record<string, string | null> = {};
+  const afterAssignments: Record<string, string | null> = {};
+
+  if (commitments.length > 0) {
+    const beforeBatch = computeAllocationsAroundCommitments(requests, laptops, commitments, 'recommended');
+    const afterBatch = computeAllocationsAroundCommitments(requests, modifiedLaptops, commitments, 'recommended');
+    beforeServedCount = beforeBatch.totalServedOrCommitted;
+    afterServedCount = afterBatch.totalServedOrCommitted;
+
+    for (const out of beforeBatch.combinedOutcomes) {
+      beforeAssignments[out.requestId] = out.assetId;
+    }
+    for (const out of afterBatch.combinedOutcomes) {
+      afterAssignments[out.requestId] = out.assetId;
+    }
+  } else {
+    const previewAllocation = computeRecommendedAllocation(requests, modifiedLaptops);
+    beforeServedCount = currentResult.servedCount;
+    afterServedCount = previewAllocation.servedCount;
+
+    for (const req of requests) {
+      beforeAssignments[req.id] = currentResult.assignments[req.id] || null;
+      afterAssignments[req.id] = previewAllocation.assignments[req.id] || null;
+    }
+  }
 
   // Compare results
   const newlyServedRequestIds: string[] = [];
@@ -153,8 +183,8 @@ export function simulateRepairPreview(
   const changedPairings: RepairPreview['changedPairings'] = [];
 
   for (const req of requests) {
-    const beforeAsset = currentResult.assignments[req.id] || null;
-    const afterAsset = previewAllocation.assignments[req.id] || null;
+    const beforeAsset = beforeAssignments[req.id] || null;
+    const afterAsset = afterAssignments[req.id] || null;
 
     if (beforeAsset === null && afterAsset !== null) {
       newlyServedRequestIds.push(req.id);
@@ -181,8 +211,8 @@ export function simulateRepairPreview(
     targetAssetId,
     originalStatus: originalLaptop.status,
     previewStatus: 'Ready',
-    beforeServedCount: currentResult.servedCount,
-    afterServedCount: previewAllocation.servedCount,
+    beforeServedCount,
+    afterServedCount,
     newlyServedRequestIds,
     remainingWaitingRequestIds,
     changedPairings,
@@ -191,14 +221,15 @@ export function simulateRepairPreview(
 }
 
 /**
- * Evaluates each Repair asset independently against the current recommended plan.
+ * Evaluates each Repair asset independently against the current recommended plan and commitments.
  * In each simulation, changes only that asset's status to Ready.
  * Returns sorted candidates by additional compatible proposals descending, with stable ID tie-breaking.
  */
 export function evaluateAllRepairCandidates(
   requests: LoanRequest[],
   laptops: LaptopAsset[],
-  currentResult: AllocationResult
+  currentResult: AllocationResult,
+  commitments: Commitment[] = []
 ): RepairSimulationRow[] {
   const repairLaptops = laptops.filter((l) => l.status === 'Repair');
   if (repairLaptops.length === 0) return [];
@@ -211,12 +242,14 @@ export function evaluateAllRepairCandidates(
   }> = [];
 
   for (const laptop of repairLaptops) {
-    const preview = simulateRepairPreview(laptop.id, requests, laptops, currentResult);
+    const preview = simulateRepairPreview(laptop.id, requests, laptops, currentResult, commitments);
     if (!preview) continue;
 
-    // Check if laptop would be compatible with any request if Ready
+    // Check if laptop would be compatible with any uncommitted request if Ready
     const hypotheticalReadyLaptop: LaptopAsset = { ...laptop, status: 'Ready' };
-    const compatibleReqs = requests.filter(
+    const committedReqIds = new Set(commitments.map((c) => c.requestId));
+    const uncommittedRequests = requests.filter((r) => !committedReqIds.has(r.id));
+    const compatibleReqs = uncommittedRequests.filter(
       (r) => checkCompatibility(r, hypotheticalReadyLaptop).isCompatible
     );
 

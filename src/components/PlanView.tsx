@@ -5,6 +5,7 @@ import {
   AllocationResult,
   PolicyId,
   RepairSimulationRow,
+  CombinedAssignmentOutcome,
 } from '../types/domain';
 import { PolicyComparison } from './PolicyComparison';
 import { RepairComparisonTable } from './RepairComparisonTable';
@@ -22,6 +23,15 @@ interface PlanViewProps {
   activePreviewAssetId: string | null;
   onSelectRepairCandidate: (assetId: string) => void;
   onClosePreview: () => void;
+  combinedOutcomes: CombinedAssignmentOutcome[];
+  confirmedCount: number;
+  needsReviewCount: number;
+  pickedUpCount: number;
+  proposedCount: number;
+  onConfirmPairing: (requestId: string, assetId: string) => void;
+  onReleaseCommitment: (commitmentId: string) => void;
+  onResolveConflict: (commitmentId: string, action: 'release' | 'reassign', newAssetId?: string) => void;
+  onRecordPickup: (commitmentId: string) => void;
 }
 
 export const PlanView: React.FC<PlanViewProps> = ({
@@ -37,6 +47,15 @@ export const PlanView: React.FC<PlanViewProps> = ({
   activePreviewAssetId,
   onSelectRepairCandidate,
   onClosePreview,
+  combinedOutcomes,
+  confirmedCount,
+  needsReviewCount,
+  pickedUpCount,
+  proposedCount,
+  onConfirmPairing,
+  onReleaseCommitment,
+  onResolveConflict,
+  onRecordPickup,
 }) => {
   const activeResult =
     selectedPolicy === 'recommended' ? recommendedResult : baselineResult;
@@ -96,14 +115,29 @@ export const PlanView: React.FC<PlanViewProps> = ({
       <section className="panel" aria-label="Allocation Table">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">
-              Batch Requests &amp; Proposed Assignments
+            <h2 className="panel-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              Batch Requests &amp; Assignments
               <span className="badge badge-mono">
-                {activeResult.servedCount} / {requests.length} Proposed
+                {proposedCount} / {requests.length} Proposed
               </span>
+              {confirmedCount > 0 && (
+                <span className="badge" style={{ background: '#276749', color: '#fff' }}>
+                  {confirmedCount} Confirmed
+                </span>
+              )}
+              {needsReviewCount > 0 && (
+                <span className="badge" style={{ background: '#C53030', color: '#fff' }}>
+                  {needsReviewCount} Needs Review
+                </span>
+              )}
+              {pickedUpCount > 0 && (
+                <span className="badge" style={{ background: '#2B6CB0', color: '#fff' }}>
+                  {pickedUpCount} Picked Up
+                </span>
+              )}
             </h2>
             <p className="panel-subtitle">
-              Selected: <strong className="mono-val">{selectedRequestId || 'None'}</strong> — See Evidence Inspector on the right for constraints and compatibility.
+              Selected: <strong className="mono-val">{selectedRequestId || 'None'}</strong> — Recommendation is computed around active coordinator commitments.
             </p>
           </div>
         </div>
@@ -120,19 +154,21 @@ export const PlanView: React.FC<PlanViewProps> = ({
                 <th scope="col">Battery Req</th>
                 <th scope="col">Assigned Device</th>
                 <th scope="col">Device Specs</th>
-                <th scope="col">Policy Change</th>
+                <th scope="col">Policy Change / Notes</th>
+                <th scope="col" style={{ width: '130px' }}>Commitment Action</th>
               </tr>
             </thead>
             <tbody>
               {requests.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: '24px', color: 'var(--color-text-secondary)' }}>
-                    No requests recorded in the current batch. Add requests in the Requests tab.
+                  <td colSpan={10} style={{ textAlign: 'center', padding: '24px', color: 'var(--color-text-secondary)' }}>
+                    No requests recorded in the current batch. Add requests or import via CSV.
                   </td>
                 </tr>
               ) : (
                 requests.map((req, idx) => {
-                  const assignedAssetId = activeResult.assignments[req.id] || null;
+                  const outcome = combinedOutcomes.find((o) => o.requestId === req.id);
+                  const assignedAssetId = outcome?.assetId || null;
                   const isSelected = req.id === selectedRequestId;
                   const baselineAssetId = baselineResult.assignments[req.id] || null;
                   const isChanged =
@@ -159,9 +195,19 @@ export const PlanView: React.FC<PlanViewProps> = ({
                       }}
                     >
                       <td>
-                        {assignedAssetId ? (
-                          <span className="badge badge-matched">Matched</span>
-                        ) : (
+                        {outcome?.state === 'CONFIRMED' && (
+                          <span className="badge" style={{ background: '#276749', color: '#fff' }}>Confirmed</span>
+                        )}
+                        {outcome?.state === 'NEEDS_REVIEW' && (
+                          <span className="badge" style={{ background: '#C53030', color: '#fff' }}>Needs review</span>
+                        )}
+                        {outcome?.state === 'PICKED_UP' && (
+                          <span className="badge" style={{ background: '#2B6CB0', color: '#fff' }}>Picked up</span>
+                        )}
+                        {outcome?.state === 'PROPOSED' && (
+                          <span className="badge badge-matched">Proposed</span>
+                        )}
+                        {(!outcome || outcome.state === 'WAITING') && (
                           <span className="badge badge-waiting">Waiting</span>
                         )}
                       </td>
@@ -183,7 +229,19 @@ export const PlanView: React.FC<PlanViewProps> = ({
                           : '—'}
                       </td>
                       <td>
-                        {isChanged ? (
+                        {outcome?.state === 'NEEDS_REVIEW' ? (
+                          <span style={{ color: '#C53030', fontWeight: 600, fontSize: '0.75rem' }}>
+                            {outcome.conflictReason}
+                          </span>
+                        ) : outcome?.state === 'CONFIRMED' ? (
+                          <span style={{ color: '#276749', fontWeight: 600, fontSize: '0.75rem' }}>
+                            Reserved commitment
+                          </span>
+                        ) : outcome?.state === 'PICKED_UP' ? (
+                          <span style={{ color: '#2B6CB0', fontWeight: 600, fontSize: '0.75rem' }}>
+                            Physical loan completed
+                          </span>
+                        ) : isChanged ? (
                           <span className="badge badge-changed">
                             {baselineAssetId === null ? 'Newly served' : `Reassigned (${baselineAssetId})`}
                           </span>
@@ -192,6 +250,67 @@ export const PlanView: React.FC<PlanViewProps> = ({
                             Unchanged
                           </span>
                         )}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '4px' }}>
+                          {outcome?.state === 'PROPOSED' && outcome.assetId && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onConfirmPairing(req.id, outcome.assetId!);
+                              }}
+                              title="Confirm this proposed assignment"
+                            >
+                              Confirm
+                            </button>
+                          )}
+                          {outcome?.state === 'CONFIRMED' && outcome.commitmentId && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onRecordPickup(outcome.commitmentId!);
+                                }}
+                                title="Record physical pickup handoff"
+                              >
+                                Pickup
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onReleaseCommitment(outcome.commitmentId!);
+                                }}
+                                title="Release commitment back to dynamic unassigned pool"
+                              >
+                                Release
+                              </button>
+                            </>
+                          )}
+                          {outcome?.state === 'NEEDS_REVIEW' && outcome.commitmentId && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-warning"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onResolveConflict(outcome.commitmentId!, 'release');
+                              }}
+                              title="Resolve conflict by releasing commitment for rematching"
+                            >
+                              Resolve
+                            </button>
+                          )}
+                          {outcome?.state === 'PICKED_UP' && (
+                            <span style={{ fontSize: '0.75rem', color: '#2B6CB0', fontWeight: 600 }}>
+                              ✓ Complete
+                            </span>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

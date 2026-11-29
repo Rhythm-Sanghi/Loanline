@@ -115,9 +115,51 @@ export interface RepairSimulationRow {
   isCompatibleWithoutGain: boolean;
 }
 
+export type CommitmentStatus = 'CONFIRMED' | 'NEEDS_REVIEW' | 'PICKED_UP';
+
+export interface Commitment {
+  id: string; // e.g. 'COM-Q2-A'
+  requestId: string;
+  assetId: string;
+  confirmedAt: string; // ISO UTC string
+  status: CommitmentStatus;
+  conflictReason?: string; // Recorded reason if status is 'NEEDS_REVIEW'
+  pickedUpAt?: string; // ISO UTC string if status is 'PICKED_UP'
+}
+
+export type HistoryActionType =
+  | 'CONFIRM_PAIRING'
+  | 'RELEASE_COMMITMENT'
+  | 'RESOLVE_CONFLICT'
+  | 'RECORD_PICKUP'
+  | 'BATCH_IMPORTED';
+
+export interface HistoryEntry {
+  id: string; // Unique entry ID
+  timestamp: string; // ISO UTC string
+  actionType: HistoryActionType;
+  requestId?: string;
+  assetId?: string;
+  details: string; // Human-readable description
+}
+
+export type AssignmentState = 'CONFIRMED' | 'PROPOSED' | 'NEEDS_REVIEW' | 'PICKED_UP' | 'WAITING';
+
+export interface CombinedAssignmentOutcome {
+  requestId: string;
+  assetId: string | null;
+  state: AssignmentState;
+  isMatched: boolean;
+  isChangedFromBaseline: boolean;
+  commitmentId?: string;
+  conflictReason?: string;
+}
+
 export interface WorkspaceData {
   version: number;
   requests: LoanRequest[];
   laptops: LaptopAsset[];
   updatedAt: string;
+  commitments: Commitment[];
+  history: HistoryEntry[];
 }

@@ -1,8 +1,8 @@
-import { WorkspaceData, LoanRequest, LaptopAsset } from '../types/domain';
+import { WorkspaceData, LoanRequest, LaptopAsset, Commitment, HistoryEntry } from '../types/domain';
 import { INITIAL_WORKSPACE } from '../domain/sampleData';
 
 export const STORAGE_KEY = 'loanline_workspace_v1';
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 export const MAX_SUPPORTED_REQUESTS = 100;
 export const MAX_SUPPORTED_LAPTOPS = 100;
 
@@ -24,6 +24,7 @@ export interface StorageLoadResult {
 const VALID_RAMS: Set<number> = new Set([4, 8, 16, 32]);
 const VALID_YES_NO: Set<string> = new Set(['yes', 'no']);
 const VALID_STATUSES: Set<string> = new Set(['Ready', 'Repair', 'Held']);
+const VALID_COMMITMENT_STATUSES: Set<string> = new Set(['CONFIRMED', 'NEEDS_REVIEW', 'PICKED_UP']);
 
 export function validateLoanRequest(obj: any): obj is LoanRequest {
   if (!obj || typeof obj !== 'object') return false;
@@ -46,6 +47,66 @@ export function validateLaptopAsset(obj: any): obj is LaptopAsset {
   return true;
 }
 
+export function validateCommitment(obj: any): obj is Commitment {
+  if (!obj || typeof obj !== 'object') return false;
+  if (typeof obj.id !== 'string' || obj.id.trim() === '') return false;
+  if (typeof obj.requestId !== 'string' || obj.requestId.trim() === '') return false;
+  if (typeof obj.assetId !== 'string' || obj.assetId.trim() === '') return false;
+  if (typeof obj.confirmedAt !== 'string' || isNaN(Date.parse(obj.confirmedAt))) return false;
+  if (typeof obj.status !== 'string' || !VALID_COMMITMENT_STATUSES.has(obj.status)) return false;
+  return true;
+}
+
+export function validateHistoryEntry(obj: any): obj is HistoryEntry {
+  if (!obj || typeof obj !== 'object') return false;
+  if (typeof obj.id !== 'string' || obj.id.trim() === '') return false;
+  if (typeof obj.timestamp !== 'string' || isNaN(Date.parse(obj.timestamp))) return false;
+  if (typeof obj.actionType !== 'string' || obj.actionType.trim() === '') return false;
+  if (typeof obj.details !== 'string') return false;
+  return true;
+}
+
+/**
+ * Migrates a valid workspace from version 1 to version 2 by populating
+ * empty commitments and audit history.
+ */
+export function migrateWorkspace(obj: any): { data?: WorkspaceData; migrated: boolean; error?: string } {
+  if (!obj || typeof obj !== 'object') {
+    return { migrated: false, error: 'Cannot migrate non-object workspace data.' };
+  }
+
+  if (obj.version === 1) {
+    const migrated: WorkspaceData = {
+      version: CURRENT_SCHEMA_VERSION,
+      requests: Array.isArray(obj.requests) ? obj.requests : [],
+      laptops: Array.isArray(obj.laptops) ? obj.laptops : [],
+      commitments: Array.isArray(obj.commitments) ? obj.commitments : [],
+      history: Array.isArray(obj.history) ? obj.history : [],
+      updatedAt: obj.updatedAt || new Date().toISOString(),
+    };
+    return { data: migrated, migrated: true };
+  }
+
+  if (obj.version === CURRENT_SCHEMA_VERSION) {
+    return {
+      data: {
+        version: CURRENT_SCHEMA_VERSION,
+        requests: Array.isArray(obj.requests) ? obj.requests : [],
+        laptops: Array.isArray(obj.laptops) ? obj.laptops : [],
+        commitments: Array.isArray(obj.commitments) ? obj.commitments : [],
+        history: Array.isArray(obj.history) ? obj.history : [],
+        updatedAt: obj.updatedAt || new Date().toISOString(),
+      },
+      migrated: false,
+    };
+  }
+
+  return {
+    migrated: false,
+    error: `Unsupported version ${obj.version}. Loanline supports versions 1 and ${CURRENT_SCHEMA_VERSION}.`,
+  };
+}
+
 export function validateWorkspaceData(obj: any): { isValid: boolean; error?: string } {
   if (!obj || typeof obj !== 'object') {
     return { isValid: false, error: 'Saved state is not an object.' };
@@ -53,8 +114,11 @@ export function validateWorkspaceData(obj: any): { isValid: boolean; error?: str
   if (typeof obj.version !== 'number') {
     return { isValid: false, error: 'Missing or non-numeric schema version.' };
   }
-  if (obj.version !== CURRENT_SCHEMA_VERSION) {
-    return { isValid: false, error: `Unsupported version ${obj.version}. Expected ${CURRENT_SCHEMA_VERSION}.` };
+  if (obj.version !== 1 && obj.version !== CURRENT_SCHEMA_VERSION) {
+    return {
+      isValid: false,
+      error: `Unsupported version ${obj.version}. Expected 1 or ${CURRENT_SCHEMA_VERSION}.`,
+    };
   }
 
   // Validate requests array & limits
@@ -105,6 +169,26 @@ export function validateWorkspaceData(obj: any): { isValid: boolean; error?: str
     seenLaptopIds.add(normId);
   }
 
+  // Validate commitments if present
+  if (obj.commitments !== undefined) {
+    if (!Array.isArray(obj.commitments)) {
+      return { isValid: false, error: 'Commitments must be an array.' };
+    }
+    if (!obj.commitments.every(validateCommitment)) {
+      return { isValid: false, error: 'One or more commitments are malformed or invalid.' };
+    }
+  }
+
+  // Validate history if present
+  if (obj.history !== undefined) {
+    if (!Array.isArray(obj.history)) {
+      return { isValid: false, error: 'Audit history must be an array.' };
+    }
+    if (!obj.history.every(validateHistoryEntry)) {
+      return { isValid: false, error: 'One or more history entries are malformed or invalid.' };
+    }
+  }
+
   return { isValid: true };
 }
 
@@ -141,11 +225,11 @@ export function loadWorkspace(): StorageLoadResult {
       };
     }
 
-    if (parsed.version && parsed.version !== CURRENT_SCHEMA_VERSION) {
+    if (parsed.version && parsed.version !== 1 && parsed.version !== CURRENT_SCHEMA_VERSION) {
       return {
         data: INITIAL_WORKSPACE,
         status: 'UNSUPPORTED_VERSION',
-        errorMessage: `Found schema version ${parsed.version}, but Loanline requires version ${CURRENT_SCHEMA_VERSION}.`,
+        errorMessage: `Found schema version ${parsed.version}, but Loanline requires version ${CURRENT_SCHEMA_VERSION} (or 1 for auto-migration).`,
         rawMalformed: raw,
       };
     }
@@ -160,8 +244,23 @@ export function loadWorkspace(): StorageLoadResult {
       };
     }
 
+    // Perform seamless migration if version 1
+    const migration = migrateWorkspace(parsed);
+    if (!migration.data) {
+      return {
+        data: INITIAL_WORKSPACE,
+        status: 'INVALID_SCHEMA',
+        errorMessage: migration.error || 'Failed to migrate version 1 workspace data.',
+        rawMalformed: raw,
+      };
+    }
+
+    if (migration.migrated) {
+      saveWorkspace(migration.data);
+    }
+
     return {
-      data: parsed as WorkspaceData,
+      data: migration.data,
       status: 'OK',
     };
   } catch (err: any) {
@@ -215,6 +314,8 @@ export interface BackupFileStructure {
   version: number;
   requests: LoanRequest[];
   laptops: LaptopAsset[];
+  commitments?: Commitment[];
+  history?: HistoryEntry[];
   exportedAt: string;
 }
 
@@ -227,6 +328,8 @@ export function exportWorkspaceJSON(workspace: WorkspaceData): string {
     version: CURRENT_SCHEMA_VERSION,
     requests: workspace.requests,
     laptops: workspace.laptops,
+    commitments: workspace.commitments || [],
+    history: workspace.history || [],
     exportedAt: new Date().toISOString(),
   };
   return JSON.stringify(backup, null, 2);
@@ -242,6 +345,7 @@ export interface BackupValidationResult {
 
 /**
  * Parses and validates an imported JSON backup file.
+ * Automatically migrates version 1 backups into version 2.
  * Returns { success: true, data, requestCount, laptopCount } if valid,
  * or { success: false, error } on any failure (syntax, schema, duplicates, or limits).
  * Ensures malformed or corrupt imports fail gracefully without mutating current state.
@@ -257,10 +361,10 @@ export function parseAndValidateBackupJSON(jsonString: string): BackupValidation
       return { success: false, error: 'Backup file is missing required "version" field.' };
     }
 
-    if (parsed.version !== CURRENT_SCHEMA_VERSION) {
+    if (parsed.version !== 1 && parsed.version !== CURRENT_SCHEMA_VERSION) {
       return {
         success: false,
-        error: `Unsupported backup version ${parsed.version}. Loanline requires version ${CURRENT_SCHEMA_VERSION}.`,
+        error: `Unsupported backup version ${parsed.version}. Loanline requires version 1 or ${CURRENT_SCHEMA_VERSION}.`,
       };
     }
 
@@ -269,10 +373,13 @@ export function parseAndValidateBackupJSON(jsonString: string): BackupValidation
       return { success: false, error: validation.error || 'Backup data failed schema validation.' };
     }
 
+    const migration = migrateWorkspace(parsed);
+    if (!migration.data) {
+      return { success: false, error: migration.error || 'Failed to migrate backup data.' };
+    }
+
     const data: WorkspaceData = {
-      version: CURRENT_SCHEMA_VERSION,
-      requests: parsed.requests,
-      laptops: parsed.laptops,
+      ...migration.data,
       updatedAt: parsed.exportedAt || new Date().toISOString(),
     };
 

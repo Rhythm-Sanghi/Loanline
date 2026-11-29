@@ -416,6 +416,202 @@ test.describe('Loanline E2E Verification & Judge Route', () => {
     await expect(reqTable.locator('tr', { hasText: 'CUSTOM-Q1' })).toBeVisible();
   });
 
+  test('automatically upgrades from v1 workspace in localStorage to v2 on startup', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Desktop only');
+
+    // 1. Navigate and pre-seed localStorage with v1 workspace format (no commitments, no history, version: 1)
+    await page.goto('/');
+    await page.evaluate(() => {
+      const v1Data = {
+        version: 1,
+        requests: [
+          { id: 'V1-Q1', queueTimestamp: '2026-11-20T09:00:00Z', allowedDesks: ['North'], minRamGb: 8, batteryRequired: false },
+        ],
+        laptops: [
+          { id: 'V1-LT1', pickupDesk: 'North', ramGb: 8, chargerVerified: 'yes', batteryVerified: 'yes', status: 'Ready' },
+        ],
+        updatedAt: '2026-11-20T09:30:00Z',
+      };
+      localStorage.setItem('loanline_workspace_v1', JSON.stringify(v1Data));
+    });
+
+    // 2. Reload page to trigger upgrade on load
+    await page.reload();
+
+    // 3. Verify that v1 data loaded and was upgraded cleanly
+    const reqTable = page.locator('.table-requests');
+    await expect(reqTable.locator('tr', { hasText: 'V1-Q1' })).toBeVisible();
+    await expect(reqTable.locator('tr', { hasText: 'V1-Q1' })).toContainText('V1-LT1');
+
+    // 4. Verify that v2 features work on the upgraded workspace (confirm pairing, history)
+    await page.locator('.table-requests tr', { hasText: 'V1-Q1' }).getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.locator('.table-requests tr', { hasText: 'V1-Q1' })).toContainText('Confirmed');
+
+    // Check history modal
+    await page.getByRole('button', { name: /History/i }).click();
+    const historyModal = page.locator('.modal-dialog', { hasText: 'Batch Audit History' });
+    await expect(historyModal).toBeVisible();
+    await expect(historyModal).toContainText('CONFIRM PAIRING');
+    await historyModal.getByRole('button', { name: 'Close' }).first().click();
+  });
+
+  test('end-to-end acceptance: commitment confirmation, repair simulation preservation, conflict detection, pickup export exclusion, reload persistence, conflict resolution, and explicit pickup completion', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Desktop only');
+
+    await page.goto('/');
+
+    // 1. Select "Which repair first?" scenario
+    const scenarioSelect = page.locator('#scenario-select');
+    await expect(scenarioSelect).toBeVisible();
+    await scenarioSelect.selectOption('which-repair-first');
+    await expect(page.locator('.brand-badge')).toContainText('Sample 2: Which repair first?');
+
+    const reqTable = page.locator('.table-requests');
+    const planHeader = page.locator('.panel', { hasText: 'Batch Requests' }).locator('.panel-header');
+    const q2Row = reqTable.locator('tr', { hasText: 'Q2' });
+
+    // Initial state: Q2 is proposed to A
+    await expect(q2Row).toContainText('A');
+    await expect(q2Row).toContainText('Proposed');
+
+    // 2. Confirm Q2 -> A
+    await q2Row.getByRole('button', { name: 'Confirm' }).click();
+    await expect(q2Row).toContainText('Confirmed');
+    await expect(q2Row).toContainText('Reserved commitment');
+    await expect(planHeader).toContainText('1 Confirmed');
+    // Completed pickups must NOT increment from confirmation alone
+    await expect(planHeader).not.toContainText('Picked Up');
+
+    // 3. Preview repairing C: Q3 is newly matchable, Q2 -> A remains confirmed
+    const repairTable = page.locator('.table-repair-candidates');
+    const rowC = repairTable.locator('tbody tr').filter({ has: page.locator('.mono-val', { hasText: /^C$/ }) });
+    await rowC.getByRole('button', { name: 'Simulate' }).click();
+
+    const previewBanner = page.locator('.banner-preview');
+    await expect(previewBanner).toBeVisible();
+    await expect(previewBanner).toContainText('Simulating C');
+    await expect(previewBanner).toContainText('Newly served: Q3');
+
+    // Q3 is newly served by simulated C
+    const q3Row = reqTable.locator('tr', { hasText: 'Q3' });
+    await expect(q3Row).toContainText('C');
+    // Q2 -> A remains confirmed during preview
+    await expect(q2Row).toContainText('A');
+    await expect(q2Row).toContainText('Confirmed');
+
+    // 4. Close the preview. Mark A as Repair.
+    await page.getByRole('button', { name: /Close.*preview/i }).click();
+    await expect(previewBanner).not.toBeVisible();
+
+    // Switch to Inventory tab
+    await page.locator('.nav-tab', { hasText: 'Inventory' }).click();
+    const rowA = page.locator('tbody tr').filter({ has: page.locator('.mono-val', { hasText: /^A$/ }) });
+    await rowA.getByRole('button', { name: 'Edit' }).click();
+    await page.locator('#lap-status').selectOption('Repair');
+    await page.getByRole('button', { name: 'Save edits' }).click();
+
+    // 5. Switch back to Plan tab: Q2 -> A becomes Needs review with the recorded reason
+    await page.locator('.nav-tab', { hasText: 'Plan & Allocation' }).click();
+    await expect(q2Row).toContainText('Needs review');
+    await expect(q2Row).toContainText('Device in Repair');
+    await expect(planHeader).toContainText('1 Needs Review');
+
+    // Verify that the app neither silently reassigns Q2 nor offers A to someone else
+    await expect(q2Row).toContainText('A');
+    const q1Row = reqTable.locator('tr', { hasText: 'Q1' });
+    await expect(q1Row).toContainText('B');
+
+    // 6. A pickup export excludes the conflicted row
+    await page.getByRole('button', { name: 'Pickup CSV' }).click();
+    const pickupModal = page.locator('.modal-dialog', { hasText: 'Pickup Plan Handoff · CSV Export' });
+    await expect(pickupModal).toBeVisible();
+    // Confirmed-only mode excludes conflicted Q2 -> A
+    await expect(pickupModal).toContainText('Export Summary (0 rows)');
+    await expect(pickupModal).toContainText('No rows match the selected export scope');
+    await expect(pickupModal.getByRole('button', { name: /Download CSV/i })).toBeDisabled();
+    await pickupModal.getByRole('button', { name: 'Cancel' }).click();
+    await expect(pickupModal).not.toBeVisible();
+
+    // 7. Reload: The conflict, history, and remaining batch survive
+    await page.reload();
+    await expect(page.locator('.table-requests tr', { hasText: 'Q2' })).toContainText('Needs review');
+    await expect(page.locator('.table-requests tr', { hasText: 'Q2' })).toContainText('Device in Repair');
+    await expect(page.locator('.table-requests tr', { hasText: 'Q2' })).toContainText('A');
+    await expect(page.locator('.table-requests tr', { hasText: 'Q1' })).toContainText('B');
+    await expect(page.locator('.table-requests tbody tr')).toHaveCount(4);
+
+    // Verify audit history log survived
+    await page.getByRole('button', { name: /History/i }).click();
+    const historyModal = page.locator('.modal-dialog', { hasText: 'Batch Audit History' });
+    await expect(historyModal).toBeVisible();
+    await expect(historyModal).toContainText('CONFIRM PAIRING');
+    await historyModal.getByRole('button', { name: 'Close' }).first().click();
+    await expect(historyModal).not.toBeVisible();
+
+    // 8. Resolve the conflict. Double assignment is prevented.
+    await page.locator('.table-requests tr', { hasText: 'Q2' }).getByRole('button', { name: 'Resolve' }).click();
+    // Q2 commitment is released and becomes waiting because A is in Repair and B cannot fulfill North desk
+    await expect(page.locator('.table-requests tr', { hasText: 'Q2' })).toContainText('Waiting');
+    // Q1 remains proposed to B
+    await expect(page.locator('.table-requests tr', { hasText: 'Q1' })).toContainText('B');
+    // Asset A is in Repair so it is assigned to no one
+    const assignedLaptops = await page.locator('.table-requests tbody tr td:nth-child(7)').allInnerTexts();
+    expect(assignedLaptops.filter(tag => tag === 'A')).toHaveLength(0);
+
+    // 9. Only an explicit pickup increments completed pickups
+    // Completed pickups count is still 0
+    await expect(planHeader).not.toContainText('Picked Up');
+
+    // Confirm Q1 -> B
+    await page.locator('.table-requests tr', { hasText: 'Q1' }).getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.locator('.table-requests tr', { hasText: 'Q1' })).toContainText('Confirmed');
+    // Still 0 completed pickups
+    await expect(planHeader).not.toContainText('Picked Up');
+
+    // Explicitly record pickup on Q1
+    await page.locator('.table-requests tr', { hasText: 'Q1' }).getByRole('button', { name: 'Pickup' }).click();
+    await expect(page.locator('.table-requests tr', { hasText: 'Q1' })).toContainText('Picked up');
+    await expect(page.locator('.table-requests tr', { hasText: 'Q1' })).toContainText('✓ Complete');
+    await expect(planHeader).toContainText('1 Picked Up');
+  });
+
+  test('spreadsheet intake: validates templates, row-level errors with group rejection, and batch limits', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Desktop only');
+
+    await page.goto('/');
+
+    // Open CSV Intake modal
+    await page.getByRole('button', { name: 'Intake CSV' }).click();
+    const modal = page.locator('.modal-dialog', { hasText: 'Spreadsheet Intake · CSV Import' });
+    await expect(modal).toBeVisible();
+
+    // Verify template download buttons are visible
+    await expect(modal.getByRole('button', { name: /Requests Template/i })).toBeVisible();
+    await expect(modal.getByRole('button', { name: /Inventory Template/i })).toBeVisible();
+
+    // Test invalid row input (invalid RAM value 999)
+    const invalidCsv = [
+      'id,queueTimestamp,allowedDesks,minRamGb,batteryRequired',
+      'REQ-TEST,2026-11-20T09:00:00Z,North,999,false',
+    ].join('\n');
+
+    const fileInput = modal.locator('input[type="file"]');
+    await fileInput.setInputFiles({
+      name: 'invalid-requests.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(invalidCsv),
+    });
+
+    // Verify row-level error appears and import is rejected as a group
+    await expect(modal).toContainText('Row 2: minRamGb must be 4, 8, 16, or 32');
+    await expect(modal).toContainText('Import Rejected (1 error in 1 rows)');
+    await expect(modal.getByRole('button', { name: /Replace.*Requests/i })).toBeDisabled();
+
+    // Close modal
+    await modal.getByRole('button', { name: 'Cancel' }).click();
+    await expect(modal).not.toBeVisible();
+  });
+
   test('verifies mobile responsive layout and inspector readability at 390px', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile-chrome', 'Mobile only');
 

@@ -30,9 +30,11 @@ describe('Storage and Serialization', () => {
 
   it('saves and loads valid workspace data round-trip', () => {
     const customData: WorkspaceData = {
-      version: 1,
+      version: 2,
       requests: [SAMPLE_REQUESTS[0]],
       laptops: [],
+      commitments: [],
+      history: [],
       updatedAt: '2026-11-20T12:00:00Z',
     };
 
@@ -108,7 +110,7 @@ describe('Storage and Serialization', () => {
       expect(parsed.data).toBeDefined();
       expect(parsed.data?.requests).toHaveLength(SCENARIO_WHICH_REPAIR_FIRST.requests.length);
       expect(parsed.data?.laptops).toHaveLength(SCENARIO_WHICH_REPAIR_FIRST.laptops.length);
-      expect(parsed.data?.version).toBe(1);
+      expect(parsed.data?.version).toBe(2);
     });
 
     it('guarantees previews and ephemeral UI properties are excluded from backup JSON', () => {
@@ -140,6 +142,56 @@ describe('Storage and Serialization', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain('Unsupported backup version 999');
+    });
+
+    it('automatically migrates valid version 1 backups into version 2', () => {
+      const v1BackupJson = JSON.stringify({
+        version: 1,
+        requests: [
+          {
+            id: 'Q-01',
+            queueTimestamp: '2026-11-20T09:00:00Z',
+            allowedDesks: ['North'],
+            minRamGb: 8,
+            batteryRequired: false,
+          },
+        ],
+        laptops: [
+          {
+            id: 'LT-01',
+            pickupDesk: 'North',
+            ramGb: 8,
+            chargerVerified: 'yes',
+            batteryVerified: 'yes',
+            status: 'Ready',
+          },
+        ],
+        exportedAt: '2026-11-20T10:00:00Z',
+      });
+
+      const res = parseAndValidateBackupJSON(v1BackupJson);
+      expect(res.success).toBe(true);
+      expect(res.data?.version).toBe(2);
+      expect(res.data?.commitments).toEqual([]);
+      expect(res.data?.history).toEqual([]);
+      expect(res.requestCount).toBe(1);
+      expect(res.laptopCount).toBe(1);
+    });
+
+    it('migrates version 1 stored in localStorage on load', () => {
+      const v1Stored = {
+        version: 1,
+        requests: [SAMPLE_REQUESTS[0]],
+        laptops: [INITIAL_WORKSPACE.laptops[0]],
+        updatedAt: '2026-11-20T10:00:00Z',
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(v1Stored));
+
+      const res = loadWorkspace();
+      expect(res.status).toBe('OK');
+      expect(res.data.version).toBe(2);
+      expect(res.data.commitments).toEqual([]);
+      expect(res.data.history).toEqual([]);
     });
 
     it('rejects invalid request entities (e.g. invalid RAM)', () => {

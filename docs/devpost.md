@@ -8,7 +8,7 @@
 - **Repository**: [https://github.com/Rhythm-Sanghi/Loanline](https://github.com/Rhythm-Sanghi/Loanline)
 - **Live Demo**: [https://rhythm-sanghi.github.io/Loanline/](https://rhythm-sanghi.github.io/Loanline/)
 - **Video Walkthrough**: [Link to 90-second walkthrough video — entrant to attach before submission; script in docs/video-script.md]
-- **Documentation**: [Operator Guide](operator-guide.md) · [Video Script](video-script.md) · [Pilot Interview Script](pilot-script.md) · [Credits & AI Record](credits.md)
+- **Documentation**: [Operator Guide](operator-guide.md) · [Pilot Invitation](pilot-invitation.md) · [Observation Sheet](pilot-observation.md) · [Release Notes](release-notes.md) · [Video Script](video-script.md) · [Credits & AI Record](credits.md)
 - **Team Members**: Rhythm Sanghi (SVCE Indore · GitHub: [@Rhythm-Sanghi](https://github.com/Rhythm-Sanghi))
 
 ---
@@ -36,13 +36,20 @@ We built **Loanline** to answer one operational question for campus lending coor
 2. **Dual Policy Batch Allocation & Greediness Benchmark**:
    - Compares the arrival-order baseline (*"Queue order · first compatible laptop"*) and a greedy *"Least-capable compatible first"* heuristic against Loanline's bipartite matching (*"Serve most requests"*).
    - In standard benchmarks, Loanline consistently unlocks **more compatible proposals on the same fictional stock** (e.g. 2 of 4 to 3 of 4 in "The Reveal", and 1 of 4 to 2 of 4 in "Which repair first?").
-3. **Transparent Rationale Inspector**:
+3. **Coordinator Commitments & Subgraph Reservation**:
+   - Distinguishes computed proposals from coordinator-confirmed pairings.
+   - Once confirmed, requests and assets are reserved, and the matching engine optimizes the remaining uncommitted subgraph around them.
+   - If stock changes (e.g. laptop enters repair or charger becomes missing), pairings immediately flag as `Needs review` with specific recorded reasons, preventing silent reassignments or ghost allocations.
+4. **Spreadsheet Intake & Desk-Ready Handoff Export**:
+   - Downloadable CSV templates for requests and inventory with atomic group rejection and row-level error reporting.
+   - Desk-grouped pickup CSV export with Confirmed-Only vs. Full Plan modes and spreadsheet formula injection defense (`=`, `+`, `-`, `@`, `\t`, `\r` escaped).
+5. **Transparent Rationale Inspector & Audit History**:
    - Coordinators can click any request to see recorded constraints, candidate devices, and plain-language explanations.
-   - Clearly flags reassignments made to free scarce inventory for waiting students.
-4. **Preset Scenarios & Safe Workspace Management**:
+   - Chronological audit history log tracking all coordinator actions (`CONFIRM_PAIRING`, `RESOLVE_CONFLICT`, `RECORD_PICKUP`, `CSV_IMPORT`) with opaque identifiers.
+6. **Preset Scenarios & Safe Workspace Management**:
    - Switch instantly between `"The Reveal"` (the 2 → 3 → 4 → 3 flow), `"Which repair first?"` (competing repair tie), and `"Empty Workspace"`.
-   - Complete JSON backup export and import with strict schema validation to prevent malformed or invalid records from corrupting local browser state.
-5. **Printable Official Proposal**:
+   - Complete JSON backup export and import with strict schema validation; automatic v1 to v2 workspace migration.
+7. **Printable Official Proposal**:
    - Formats a clean, paper-ready allocation proposal via `@media print` for physical desk handoff, clearly labeled *"PROPOSED ASSIGNMENT FOR REVIEW · NON-FINAL"*.
    - Repair previews and interactive buttons are strictly hidden during printing.
 
@@ -77,8 +84,8 @@ We built **Loanline** to answer one operational question for campus lending coor
   - Strict 4/8-pixel grid, 4–6 px border radii, visible keyboard focus indicators, and tabular numerals.
   - No synthetic card grids, gradients, or animated numbers.
 - **Verification Engine**:
-  - **Vitest**: 72 unit tests verifying compatibility rules, golden fixtures, tie-breakers, stability under array shuffling, storage degradation, duplicate ID and limit rejections, repair simulation independence, and a seeded exponential brute-force oracle across randomized graphs.
-  - **Playwright**: End-to-end browser automation validating the judge route, repair comparison table, tie rankings, preview isolation, print media suppression, backup validation and restore confirmation, and responsive layouts at 1440 × 900 (desktop) and 390 px (mobile).
+  - **Vitest**: 98 unit and oracle tests verifying compatibility rules, golden fixtures, tie-breakers, stability under array shuffling, storage migration and recovery, formula injection protection, commitment reservation and conflict detection, and a seeded exponential brute-force oracle across randomized subgraphs.
+  - **Playwright**: End-to-end browser automation validating the judge route, repair comparison table, tie rankings, preview isolation, print media suppression, backup validation, commitment confirmation and conflict resolution lifecycle, CSV intake group rejection, and responsive layouts at 1440 × 900 (desktop) and 390 px (mobile).
 
 ---
 
@@ -86,10 +93,10 @@ We built **Loanline** to answer one operational question for campus lending coor
 
 | Judging Criterion | How Loanline Delivers | Exact Demo / Verification Moment |
 | :--- | :--- | :--- |
-| **Impact** | Answers the urgent operational question of which single repair unlocks a waiting student before pickup. | Scenario 2: C and E each unlock a student (+1), while D yields +0, preventing wasted technician effort. |
-| **Originality** | Moves beyond single-device checkouts into pre-distribution multi-repair prioritization with independent scenario evaluations. | Distinct from inventory trackers (Auxilium, connectivIT); models pre-pickup batch planning with competing repair ties. |
-| **Technical Execution** | Zero-dependency TypeScript allocator, transversal matroid guarantees, deterministic tie-breaking, and a seeded exponential brute-force test oracle. | `src/test/oracle.test.ts` (15 randomized trials matching the oracle) and 72 passing unit tests. |
-| **Usability** | Single-screen central work area with 340 px evidence inspector, repair candidate comparison table, and inline error handling. | 1440 × 900 desktop and 390 px mobile view tested in Playwright without layout breakage or overflow. |
+| **Impact** | Answers the urgent operational question of which single repair unlocks a waiting student before pickup, and prevents broken promises when bench stock breaks. | Scenario 2: C and E each unlock a student (+1), while D yields +0; dynamic conflict detection flags stock breaks immediately. |
+| **Originality** | Moves beyond single-device checkouts into pre-distribution multi-repair prioritization and commitment preservation around locked promises. | Distinct from inventory trackers (Auxilium, connectivIT); models pre-pickup batch planning with competing repair ties and conflict alerts. |
+| **Technical Execution** | Zero-dependency TypeScript allocator, transversal matroid guarantees, subgraph optimization around commitments, formula injection protection, and a seeded exponential brute-force test oracle. | `src/test/oracle.test.ts` (25 randomized trials matching the oracle) and 98 passing unit/oracle tests. |
+| **Usability** | Single-screen central work area with 340 px evidence inspector, repair candidate comparison table, CSV intake with row errors, and desk-ready pickup export. | 1440 × 900 desktop and 390 px mobile view tested in Playwright without layout breakage or overflow. |
 | **Clarity of Presentation** | Structured reason codes translate graph theory into plain English explanations; clean `@media print` proposal ready for desk volunteers. | Print preview hides non-final simulations and prints only the active adopted plan. |
 
 ---
@@ -104,10 +111,10 @@ We built **Loanline** to answer one operational question for campus lending coor
 
 ## Accomplishments
 
-- Delivered a complete, judge-ready planning tool answering *"Which repair first?"* with multi-candidate simulation.
-- Engineered a 100% client-side tool with zero server tracking, zero external APIs, local browser storage, and robust JSON backup/restore with duplicate ID and capacity limit protection.
-- Passed 72 unit tests and Playwright browser tests across desktop and mobile viewports with zero console errors.
-- Documented full operational procedures in an Operator Guide, a 90-second video walkthrough script, and a 5-minute uncoached pilot script.
+- Delivered a complete, judge-ready planning desk answering *"Which repair first?"* with multi-candidate simulation, commitment preservation, and conflict resolution.
+- Engineered a 100% client-side tool with zero server tracking, zero external APIs, local browser storage, and robust JSON/CSV intake/export with duplicate ID, formula injection, and capacity limit protection.
+- Passed 98 unit/oracle tests and 7 Playwright browser test specs across desktop and mobile viewports with zero console errors.
+- Documented full operational procedures in an Operator Guide, Pilot Invitation, Pilot Observation Protocol, Release Notes, a 90-second video walkthrough script, and an uncoached pilot script.
 
 ---
 
